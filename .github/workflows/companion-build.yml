@@ -54,27 +54,57 @@ jobs:
           if-no-files-found: error
 
   publish-apk:
-    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish_preview && github.ref == 'refs/heads/dev')
+    if: github.ref_type == 'tag' || (github.ref == 'refs/heads/dev' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_preview)))
     needs: [remote, companion]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - name: Check release prerequisites
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEYSTORE_BASE64: ${{ secrets.COMPANION_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.COMPANION_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            if [ "$GITHUB_REF_TYPE" = tag ]; then
+              echo "::error::Configure companion signing secrets before publishing a stable release."
+              exit 1
+            fi
+            echo "::notice::Signing secrets not configured; skipping signed preview. See companion/README.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          version=$(tr -d '\r\n' < VERSION)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag="$GITHUB_REF_NAME"; else tag="companion-v$version"; fi
+          if gh release view "$tag" --json assets --jq '.assets[].name' 2>/dev/null | grep -Fxq droidtv-companion.apk; then
+            echo "::notice::APK already published for $tag; bump VERSION for a new APK."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-java@v4
+        if: steps.publish.outputs.ready == 'true'
         with:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+        if: steps.publish.outputs.ready == 'true'
         with:
           gradle-version: '8.9'
       - uses: android-actions/setup-android@v3
+        if: steps.publish.outputs.ready == 'true'
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
           log-accepted-android-sdk-licenses: false
       - name: Build unsigned release
+        if: steps.publish.outputs.ready == 'true'
         run: gradle --no-daemon -p companion :app:assembleRelease :app:lintRelease
       - name: Sign APK with persistent release key
+        if: steps.publish.outputs.ready == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.COMPANION_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.COMPANION_KEYSTORE_PASSWORD }}
@@ -94,6 +124,7 @@ jobs:
             --out droidtv-companion.apk companion/app/build/outputs/apk/release/app-release-unsigned.apk
           "$sdk/build-tools/35.0.0/apksigner" verify --verbose droidtv-companion.apk
       - name: Attach APK to GitHub release
+        if: steps.publish.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

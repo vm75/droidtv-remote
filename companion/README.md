@@ -50,7 +50,7 @@ The APK now includes INTERNET permission solely for the explicit LAN callback an
 
 ## Signed releases and self-update
 
-Release APKs are attached to GitHub Releases as `droidtv-companion.apk`. The build workflow checks all tests first. A pushed stable tag `vX.Y.Z` must match VERSION. For dev testing, use **Actions → Companion and remote checks → Run workflow**, select **dev**, and enable **publish_preview**. This creates a prerelease `companion-vX.Y.Z` without triggering Docker release tags. A published APK is never overwritten; bump VERSION for a new APK.
+Release APKs are attached to GitHub Releases as `droidtv-companion.apk`. The build workflow checks all tests first. A pushed stable tag `vX.Y.Z` must match VERSION. After signing secrets are configured, pushes to **dev** automatically publish a signed preview for each new VERSION. You can re-run the latest dev workflow after configuring the secrets (or, once the workflow exists on the default branch, run it manually on dev with **publish_preview** enabled). This creates a prerelease `companion-vX.Y.Z` without triggering Docker release tags. A published APK is never overwritten; bump VERSION for a new APK.
 
 ### One-time signing setup (repository maintainer)
 
@@ -60,7 +60,7 @@ Generate a private key outside this repository with JDK keytool; use a strong un
     gh secret set COMPANION_KEYSTORE_BASE64 --repo vm75/droidtv-remote < <(base64 < companion-release.p12 | tr -d '\n')
     gh secret set COMPANION_KEYSTORE_PASSWORD --repo vm75/droidtv-remote
 
-Enter the password interactively. Never commit the keystore, password or base64 contents. These secrets must be configured before publishing. All release and preview APKs must use the same key; do not regenerate it for future versions. Debug builds use different signatures, so replace the existing debug APK manually once (uninstall if necessary), then use in-app updates. A lost signing key prevents in-place updates.
+Enter the password interactively. Never commit the keystore, password or base64 contents. These secrets must be configured before publishing. Dev builds without secrets skip publishing; stable tag builds fail rather than silently publish an unsigned APK. All release and preview APKs must use the same key; do not regenerate it for future versions. Debug builds use different signatures, so replace the existing debug APK manually once (uninstall if necessary), then use in-app updates. A lost signing key prevents in-place updates.
 
 ### Update on TV
 

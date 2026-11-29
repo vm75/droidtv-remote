@@ -102,7 +102,7 @@ Diagnostics are downloaded as JSON (device model/Android version, companion and 
 
 Signed `droidtv-companion.apk` files are attached to [GitHub Releases](https://github.com/vm75/droidtv-remote/releases). On the TV select **Check for updates**, or in the PWA use **App launchers → Admin → Update companion**. Choose stable releases or include dev previews. The companion checks the official public GitHub release feed, downloads only the project's APK over HTTPS, verifies the installed package name, signing certificate and increasing version code, then opens Android's installer for confirmation. Android may require enabling **Install unknown apps** for DroidTV Companion on the first update. No silent installs or background service.
 
-The existing debug APK must be replaced manually with the first signed release (uninstall the debug version if its signing certificate differs). Future updates require the same release signing key. See the [companion release instructions](https://github.com/vm75/droidtv-remote/blob/dev/companion/README.md) for the one-time signing secrets and publishing a dev preview. Debug CI artifacts remain available for testing but are not published as production releases.
+The existing debug APK must be replaced manually with the first signed release (uninstall the debug version if its signing certificate differs). Future updates require the same release signing key. See the [companion release instructions](https://github.com/vm75/droidtv-remote/blob/dev/companion/README.md) for the one-time signing secrets. Dev pushes publish a signed preview per VERSION after those secrets are configured. Debug CI artifacts remain available for testing but are not published as production releases.
 
 ## Runtime data and configuration
 
