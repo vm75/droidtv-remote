@@ -98,3 +98,39 @@ func TestCompanionSignature(t *testing.T) {
 		t.Fatal("tampered request verified")
 	}
 }
+
+func TestCompanionChallenge(t *testing.T) {
+	s := testServer(t)
+	dir := t.TempDir()
+	cert, _, err := ensureCertificate(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := strings.Repeat("a", 64)
+	nonce := strings.Repeat("b", 32)
+	s.companionRequests = map[string]*companionRequest{token: {peer: net.ParseIP("192.168.1.4"), mode: "diagnostics", cert: cert, result: make(chan json.RawMessage, 1)}}
+	send := func(peer, suppliedToken string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/companion/challenge?nonce="+nonce, nil)
+		req.RemoteAddr = peer + ":1234"
+		req.Header.Set("Authorization", "Bearer "+suppliedToken)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, req)
+		return w
+	}
+	if send("192.168.1.5", token).Code != 403 || send("192.168.1.4", strings.Repeat("c", 64)).Code != 403 {
+		t.Fatal("challenge accepted without a matching pending request")
+	}
+	w := send("192.168.1.4", token)
+	var result map[string]string
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil {
+		t.Fatalf("challenge failed: %d %s", w.Code, w.Body.String())
+	}
+	_, expected, err := signCompanion(cert, "challenge", token, nonce)
+	if err != nil || result["signature"] != expected {
+		t.Fatal("incorrect signed challenge")
+	}
+	delete(s.companionRequests, token)
+	if send("192.168.1.4", token).Code != 403 {
+		t.Fatal("expired challenge accepted")
+	}
+}

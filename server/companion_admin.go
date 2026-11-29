@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,7 @@ const companionReportLimit = 2 * 1024 * 1024
 type companionRequest struct {
 	peer   net.IP
 	mode   string
+	cert   tls.Certificate
 	result chan json.RawMessage
 }
 
@@ -133,7 +135,7 @@ func (s *Server) handleCompanionRequest(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	token := hex.EncodeToString(secret[:])
-	pending := &companionRequest{peer: peer.IP, mode: in.Mode, result: make(chan json.RawMessage, 1)}
+	pending := &companionRequest{peer: peer.IP, mode: in.Mode, cert: remote.cert, result: make(chan json.RawMessage, 1)}
 	s.companionMu.Lock()
 	if len(s.companionRequests) >= 16 {
 		s.companionMu.Unlock()
@@ -176,6 +178,32 @@ func (s *Server) handleCompanionRequest(w http.ResponseWriter, r *http.Request) 
 		apiError(w, 504, "No companion response. Install the latest APK, check LAN access, and approve first-time trust if prompted")
 	case <-r.Context().Done():
 	}
+}
+
+// Verify a live pending request before the companion collects any diagnostics.
+// This prevents replay of a previously signed URI after the original server disappears.
+func (s *Server) handleCompanionChallenge(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	nonce := r.URL.Query().Get("nonce")
+	if err != nil || !ok || len(token) != 64 || len(nonce) != 32 || strings.Trim(nonce, "0123456789abcdef") != "" {
+		apiError(w, 403, "Invalid companion request")
+		return
+	}
+	s.companionMu.Lock()
+	pending := s.companionRequests[token]
+	s.companionMu.Unlock()
+	if pending == nil || !pending.peer.Equal(net.ParseIP(host)) {
+		apiError(w, 403, "Invalid or expired companion request")
+		return
+	}
+	_, signature, err := signCompanion(pending.cert, "challenge", token, nonce)
+	if err != nil {
+		apiError(w, 500, "Could not authenticate companion challenge")
+		return
+	}
+	jsonResponse(w, 200, map[string]string{"signature": signature})
 }
 
 func (s *Server) handleCompanionReport(w http.ResponseWriter, r *http.Request) {

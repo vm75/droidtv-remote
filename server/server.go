@@ -668,6 +668,7 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /api/admin/config", s.handleAdminConfig)
 	m.HandleFunc("POST /api/admin/companion", s.handleCompanionRequest)
 	m.HandleFunc("POST /api/companion/report", s.handleCompanionReport)
+	m.HandleFunc("GET /api/companion/challenge", s.handleCompanionChallenge)
 	m.HandleFunc("GET /api/tvs", s.handleTVs)
 	m.HandleFunc("POST /api/tvs", s.handleAddTV)
 	m.HandleFunc("DELETE /api/tvs/{tv_id}", s.handleForgetTV)

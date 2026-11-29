@@ -253,9 +253,37 @@ public final class CompanionActivity extends Activity {
         new Thread(() -> report(request, callback, server, token, mode, key), "companion-report").start();
     }
 
+    private static void verifyLiveRequest(String callback, String token, String key) throws Exception {
+        String nonce = java.util.UUID.randomUUID().toString().replace("-", "");
+        URI target = URI.create(callback).resolve("challenge?nonce=" + nonce);
+        HttpURLConnection conn = (HttpURLConnection) target.toURL().openConnection(java.net.Proxy.NO_PROXY);
+        try {
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(7000);
+            conn.setReadTimeout(7000);
+            conn.setRequestProperty("Authorization", "Bearer " + token);
+            if (conn.getResponseCode() != 200) throw new SecurityException("Request expired");
+            try (java.io.InputStream in = conn.getInputStream(); java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                byte[] buffer = new byte[1024];
+                int n;
+                while ((n = in.read(buffer)) != -1) {
+                    if (out.size() + n > 4096) throw new SecurityException("Invalid challenge");
+                    out.write(buffer, 0, n);
+                }
+                JSONObject response = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
+                if (!CompanionDiscovery.verify(key, response.getString("signature"), "challenge", token, nonce)) {
+                    throw new SecurityException("Server identity mismatch");
+                }
+            }
+        } finally {
+            conn.disconnect();
+        }
+    }
+
     private void report(int request, String callback, String server, String token, String mode, String key) {
         HttpURLConnection conn = null;
         try {
+            verifyLiveRequest(callback, token, key);
             JSONObject body = "diagnostics".equals(mode) ? Diagnostics.collect(this) : new JSONObject();
             body.put("mode", mode);
             byte[] data = body.toString(2).getBytes(StandardCharsets.UTF_8);
