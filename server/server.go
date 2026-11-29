@@ -36,6 +36,7 @@ type TVState struct {
 	pairing            bool
 	running            bool
 	cancel             context.CancelFunc
+	workerDone         chan struct{}
 	pairCode           chan string
 	lastClientActivity time.Time
 	activeClients      int
@@ -346,11 +347,23 @@ func (s *Server) startConnection(id string) string {
 	if st.running || st.connecting || st.pairing {
 		return "already_in_progress"
 	}
+	if st.workerDone != nil {
+		select {
+		case <-st.workerDone:
+		default:
+			return "already_in_progress"
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	st.cancel = cancel
 	st.running = true
 	st.connecting = true
-	go s.initialConnect(ctx, id, st)
+	done := make(chan struct{})
+	st.workerDone = done
+	go func() {
+		defer close(done)
+		s.initialConnect(ctx, id, st)
+	}()
 	return "connecting"
 }
 
@@ -370,6 +383,9 @@ func (s *Server) initialConnect(ctx context.Context, id string, st *TVState) {
 }
 
 func (s *Server) initializeTV(ctx context.Context, id string, st *TVState) (*Remote, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	s.mu.RLock()
 	tv := s.tvs[id]
 	var host string
@@ -564,7 +580,13 @@ func (s *Server) disconnect(id string) {
 	st.pairing = false
 	st.running = false
 	st.pairCode = nil
+	done := st.workerDone
 	st.mu.Unlock()
+	// A cancelled worker may still be writing certificates. Wait without
+	// holding either mutex before forgetting the TV or removing its data.
+	if done != nil {
+		<-done
+	}
 }
 
 func (s *Server) broadcast(event Event) {
