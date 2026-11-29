@@ -395,7 +395,7 @@ createApp({
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || 'Could not save URL');
                 adminURL.value = data.public_url || '';
-                adminStatus.value = 'Saved. Use Show QR or Download diagnostics to update the TV.';
+                adminStatus.value = 'Saved. The companion refreshes its QR code automatically.';
             } catch (error) {
                 adminStatus.value = error.message;
             } finally {
@@ -403,37 +403,30 @@ createApp({
             }
         };
 
-        const requestCompanion = async (mode) => {
+        const downloadDiagnostics = async () => {
             if (!configuredTvId.value || companionBusy.value) return;
             companionBusy.value = true;
-            adminStatus.value = 'Approve the request on the selected TV.';
+            adminStatus.value = 'Downloading diagnostics. First-time trust may require approval on the TV.';
             try {
                 const response = await fetch('api/admin/companion', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ tv_id: configuredTvId.value, mode })
+                    body: JSON.stringify({ tv_id: configuredTvId.value, mode: 'diagnostics' })
                 });
                 if (!response.ok) {
                     const data = await response.json();
                     throw new Error(data.error || 'Companion request failed');
                 }
-                if (mode === 'diagnostics') {
-                    const blob = await response.blob();
-                    const link = document.createElement('a');
-                    const objectURL = URL.createObjectURL(blob);
-                    link.href = objectURL;
-                    link.download = 'droidtv-diagnostics.json';
-                    document.body.appendChild(link);
-                    link.click();
-                    link.remove();
-                    setTimeout(() => URL.revokeObjectURL(objectURL), 1000);
-                    adminStatus.value = 'Diagnostics downloaded.';
-                } else if (mode === 'update') {
-                    adminStatus.value = 'Update request sent. Choose a release channel and confirm on the TV.';
-                } else {
-                    const data = await response.json();
-                    adminStatus.value = 'QR code displayed: ' + data.server_url;
-                }
+                const blob = await response.blob();
+                const link = document.createElement('a');
+                const objectURL = URL.createObjectURL(blob);
+                link.href = objectURL;
+                link.download = 'droidtv-diagnostics.json';
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(objectURL), 1000);
+                adminStatus.value = 'Diagnostics downloaded.';
             } catch (error) {
                 adminStatus.value = error.message;
             } finally {
@@ -1281,7 +1274,7 @@ createApp({
             savingAdmin,
             companionBusy,
             saveAdmin,
-            requestCompanion,
+            downloadDiagnostics,
             configuredTvId,
             configuredAppIds,
             orderedTvApps,

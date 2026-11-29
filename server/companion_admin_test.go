@@ -1,6 +1,11 @@
 package main
 
 import (
+	"crypto"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -59,5 +64,37 @@ func TestCompanionReportOneTime(t *testing.T) {
 	case <-pending.result:
 	default:
 		t.Fatal("missing report")
+	}
+}
+
+func TestCompanionSignature(t *testing.T) {
+	dir := t.TempDir()
+	cert, _, err := ensureCertificate(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, sig, err := signCompanion(cert, "request", "diagnostics", "token", "callback", "server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyBytes, err := base64.RawURLEncoding.DecodeString(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := x509.ParsePKIXPublicKey(keyBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature, err := base64.RawURLEncoding.DecodeString(sig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256([]byte("request\ndiagnostics\ntoken\ncallback\nserver"))
+	if err := rsa.VerifyPKCS1v15(key.(*rsa.PublicKey), crypto.SHA256, digest[:], signature); err != nil {
+		t.Fatal(err)
+	}
+	digest = sha256.Sum256([]byte("request\ndiagnostics\ntoken\nchanged\nserver"))
+	if rsa.VerifyPKCS1v15(key.(*rsa.PublicKey), crypto.SHA256, digest[:], signature) == nil {
+		t.Fatal("tampered request verified")
 	}
 }

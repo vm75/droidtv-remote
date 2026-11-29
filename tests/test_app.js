@@ -79,8 +79,8 @@ global.fetch = async (url, options = {}) => {
         return response({ public_url: '' });
     }
     if (url === 'api/admin/companion') {
-        assert.equal(JSON.parse(options.body).tv_id, 'living');
-        return response({ server_url: 'https://remote.example.com/remote/' });
+        assert.deepEqual(JSON.parse(options.body), { tv_id: 'living', mode: 'diagnostics' });
+        return { ok: true, blob: async () => new Blob(['{"mode":"diagnostics"}'], { type: 'application/json' }) };
     }
     if (url === 'api/tvs') {
         return response({ tvs: JSON.parse(JSON.stringify(mockTVs)) });
@@ -183,10 +183,12 @@ mountedCallbacks[0]();
     exposed.adminURL.value = 'https://remote.example.com/remote/';
     await exposed.saveAdmin();
     assert.match(exposed.adminStatus.value, /Saved/);
-    await exposed.requestCompanion('qr');
-    assert.match(exposed.adminStatus.value, /QR code displayed/);
-    await exposed.requestCompanion('update');
-    assert.match(exposed.adminStatus.value, /Update request sent/);
+    let downloaded = false;
+    global.document.createElement = () => ({ click() { downloaded = true; }, remove() {} });
+    global.document.body = { appendChild() {} };
+    await exposed.downloadDiagnostics();
+    assert.equal(downloaded, true);
+    assert.match(exposed.adminStatus.value, /Diagnostics downloaded/);
     assert.equal(exposed.currentView.value, 'apps');
     assert.equal(exposed.allApps.value.length, 2);
     assert.equal(exposed.configuredTvId.value, 'living');

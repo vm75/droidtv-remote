@@ -8,7 +8,7 @@ Runtime settings use `data/config.yaml`; managed records use `data/tvs.yaml` and
 
 The optional `companion/` Android project is built independently of the Go container. Preserve its no-network-listener design; use public launch intents and validate all incoming custom URI parameters. Test with `gradle -p companion :app:assembleDebug :app:lintDebug` using JDK 17, Gradle 8.9, and Android SDK 35.
 
-Companion administration is an explicit foreground request. Keep diagnostic callbacks short-lived, token-bound, peer-bound and consented on the TV; never add credentials or account details to the diagnostic report. Admin config edits must preserve unrelated YAML settings. The QR encoder is Android-only; the Go server remains standard-library-only.
+Companion administration is an explicit foreground request. Keep diagnostic callbacks short-lived, token-bound, peer-bound and authenticated by the pinned server pairing public key after first-time TV consent; never add credentials or account details to the diagnostic report. Admin config edits must preserve unrelated YAML settings. The QR encoder is Android-only; the Go server remains standard-library-only.
 
 Companion releases use VERSION for versionName and a monotonic semver-derived versionCode. Keep the signing key outside Git; release publishing requires persistent signing secrets. Maintainer setup is documented in [companion/README.md](companion/README.md#one-time-signing-setup-repository-maintainer); keep the documented alias and secret names aligned with the release workflow and `companion/setup-signing.sh`. The setup script runs as the regular user, elevates only package installation, refuses to replace an existing keystore, and requires explicit opt-in to upload secrets. Updater must validate the official HTTPS asset, package name, signer and increasing version code before invoking the Android installer. Do not allow a remotely supplied update URL or silent installs.
 
@@ -28,7 +28,7 @@ Companion releases use VERSION for versionName and a monotonic semver-derived ve
 
 ## Coding style
 
-The PWA uses one consolidated launcher list. Only per-TV enabled IDs are reorderable; disabled shared launchers are alphabetical. Preserve unsaved per-TV drafts across TV switches and shared edits, prune deleted IDs, and keep legacy shared reorder REST/MCP APIs compatible. The top TV selector also targets companion Admin actions.
+The PWA uses one consolidated launcher list. Only per-TV enabled IDs are reorderable; disabled shared launchers are alphabetical. Preserve unsaved per-TV drafts across TV switches and shared edits, prune deleted IDs, and keep legacy shared reorder REST/MCP APIs compatible. The top TV selector targets diagnostic downloads. Admin has only URL configuration and diagnostics. QR discovery is foreground-only on the TV, via signed UDP 7503 responses from registered paired servers; never automatically launch the companion when a TV connects.
 
 Use standard Go formatting and naming. Keep packages small, errors explicit, shared state synchronized, and HTTP response structures stable. Prefer the standard library. Do not introduce an external dependency when the required behavior is small enough to implement clearly in the repository.
 

@@ -475,13 +475,11 @@
                     <p class="text-xs text-gray-400 mt-2 mb-3">Leave blank to use the server LAN IP and port.</p>
                     <button type="submit" :disabled="savingAdmin || companionBusy" class="w-full py-2 bg-blue-600 text-white rounded-xl disabled:opacity-40">Save URL</button>
                 </form>
-                <p class="text-sm text-gray-300 mt-5 mb-3">Companion TV: {{ (tvs.find(tv => tv.id === configuredTvId) || {}).name || 'No TV selected' }}</p>
-                <div class="grid grid-cols-2 gap-2">
-                    <button type="button" @click="requestCompanion('qr')" :disabled="!configuredTvId || companionBusy || savingAdmin" class="py-2 bg-slate-700 text-white rounded-xl disabled:opacity-40">Show QR</button>
-                    <button type="button" @click="requestCompanion('diagnostics')" :disabled="!configuredTvId || companionBusy || savingAdmin" class="py-2 bg-blue-600 text-white rounded-xl disabled:opacity-40">Download diagnostics</button>
-                </div>
-                <button type="button" @click="requestCompanion('update')" :disabled="!configuredTvId || companionBusy || savingAdmin" class="w-full mt-2 py-2 bg-slate-700 text-white rounded-xl disabled:opacity-40">Update companion</button>
-                <p class="text-xs text-gray-400 mt-3">Connect to the TV first, then approve the request on its companion screen.</p>
+                <button type="button" @click="downloadDiagnostics" :disabled="!configuredTvId || companionBusy || savingAdmin"
+                    class="w-full mt-4 py-3 bg-blue-600 text-white rounded-xl disabled:opacity-40">
+                    {{ companionBusy ? 'Downloading...' : 'Download diagnostics' }}
+                </button>
+                <p class="text-xs text-gray-400 mt-2">From {{ (tvs.find(tv => tv.id === configuredTvId) || {}).name || 'the selected TV' }}. First-time trust may require approval.</p>
                 <p v-if="adminStatus" role="status" class="text-sm text-gray-200 mt-3">{{ adminStatus }}</p>
             </section>
         </main>

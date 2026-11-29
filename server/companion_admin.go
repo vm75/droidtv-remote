@@ -152,7 +152,13 @@ func (s *Server) handleCompanionRequest(w http.ResponseWriter, r *http.Request) 
 	}()
 	release := s.beginClientSession(id)
 	defer release()
-	query := url.Values{"callback": {lan + "api/companion/report"}, "server": {display}, "token": {token}, "mode": {in.Mode}}
+	callback := lan + "api/companion/report"
+	key, signature, err := signCompanion(remote.cert, "request", in.Mode, token, callback, display)
+	if err != nil {
+		apiError(w, 500, "Could not authenticate companion request")
+		return
+	}
+	query := url.Values{"callback": {callback}, "server": {display}, "token": {token}, "mode": {in.Mode}, "key": {key}, "signature": {signature}}
 	if err := remote.Launch("droidtv://connect?" + query.Encode()); err != nil {
 		apiError(w, 502, "Could not send companion request")
 		return
@@ -167,7 +173,7 @@ func (s *Server) handleCompanionRequest(w http.ResponseWriter, r *http.Request) 
 			jsonResponse(w, 200, map[string]string{"server_url": display})
 		}
 	case <-time.After(55 * time.Second):
-		apiError(w, 504, "No companion response. Install the latest APK, approve the TV prompt, and check LAN access")
+		apiError(w, 504, "No companion response. Install the latest APK, check LAN access, and approve first-time trust if prompted")
 	case <-r.Context().Done():
 	}
 }

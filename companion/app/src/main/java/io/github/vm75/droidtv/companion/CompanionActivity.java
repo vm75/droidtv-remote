@@ -7,6 +7,8 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -29,6 +31,12 @@ public final class CompanionActivity extends Activity {
     private int generation;
     private android.widget.Button updateButton;
     private CompanionUpdater updater;
+    private final Handler discoveryHandler = new Handler(Looper.getMainLooper());
+    private boolean visible;
+    private boolean discoveryRunning;
+    private boolean requestRunning;
+    private AlertDialog trustDialog;
+    private final Runnable discoveryTask = this::discover;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -70,6 +78,55 @@ public final class CompanionActivity extends Activity {
         receive(intent);
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        visible = true;
+        discoveryHandler.removeCallbacks(discoveryTask);
+        discoveryHandler.post(discoveryTask);
+    }
+
+    @Override protected void onPause() {
+        visible = false;
+        discoveryHandler.removeCallbacks(discoveryTask);
+        super.onPause();
+    }
+
+    private String trustedKey() {
+        return getPreferences(MODE_PRIVATE).getString("trusted_key", "");
+    }
+
+    private void discover() {
+        if (!visible) return;
+        if (discoveryRunning || requestRunning || updater.isBusy() || (trustDialog != null && trustDialog.isShowing())) {
+            discoveryHandler.postDelayed(discoveryTask, 15000);
+            return;
+        }
+        discoveryRunning = true;
+        String pinned = trustedKey();
+        new Thread(() -> {
+            CompanionDiscovery.Result result = CompanionDiscovery.find(pinned);
+            runOnUiThread(() -> {
+                discoveryRunning = false;
+                if (!visible || isFinishing() || isDestroyed()) return;
+                if (!requestRunning && !updater.isBusy() && (trustDialog == null || !trustDialog.isShowing()) && pinned.equals(trustedKey())) {
+                    if (result.server != null) {
+                        String previous = getPreferences(MODE_PRIVATE).getString("server_url", "");
+                        if (!result.server.equals(previous) || qr.getVisibility() != android.view.View.VISIBLE) {
+                            if (!pinned.isEmpty()) getPreferences(MODE_PRIVATE).edit().putString("server_url", result.server).apply();
+                            display(result.server, pinned.isEmpty() ? "LAN server found • Verify URL before scanning" : "Scan to open the remote");
+                        }
+                    } else if (result.multiple && pinned.isEmpty()) {
+                        qr.setVisibility(android.view.View.GONE);
+                        address.setText("");
+                        status.setText("Multiple LAN servers found. Download diagnostics from your chosen server once to establish trust.");
+                    }
+                }
+                discoveryHandler.removeCallbacks(discoveryTask);
+                discoveryHandler.postDelayed(discoveryTask, 15000);
+            });
+        }, "companion-discovery").start();
+    }
+
     private void showUpdateOptions() {
         if (updater.isBusy()) return;
         new AlertDialog.Builder(this)
@@ -97,7 +154,7 @@ public final class CompanionActivity extends Activity {
         if (saved.isEmpty()) {
             qr.setVisibility(android.view.View.GONE);
             address.setText("");
-            status.setText("Ready • Open App launchers → Admin on your remote to connect.");
+            status.setText("Looking for a paired DroidTV server on the LAN…");
         } else {
             display(saved, "Scan to open the remote • Last confirmed server");
         }
@@ -140,27 +197,34 @@ public final class CompanionActivity extends Activity {
             if (token == null || !token.matches("[0-9a-f]{64}")) throw new IllegalArgumentException();
             validateServer(server);
             validateCallback(callback);
-            int request = ++generation;
-            String message = "Server: " + server + "\nLAN destination: " + URI.create(callback).getAuthority();
-            if ("diagnostics".equals(mode)) {
-                message += "\n\nShare installed launchable apps and Google TV Home intent details with this server?";
-            } else {
-                message += "\n\nConnect and display this remote URL?";
+            String key = uri.getQueryParameter("key");
+            String signature = uri.getQueryParameter("signature");
+            if (!CompanionDiscovery.verify(key, signature, "request", mode, token, callback, server)) {
+                throw new SecurityException("Unsigned companion request");
             }
-            new AlertDialog.Builder(this)
-                    .setTitle("diagnostics".equals(mode) ? "Download diagnostics" : "Connect remote")
+            if (requestRunning || (trustDialog != null && trustDialog.isShowing())) return;
+            int request = ++generation;
+            if (key.equals(trustedKey())) {
+                startReport(request, callback, server, token, mode, key);
+                return;
+            }
+            String message = "Server: " + server + "\nLAN destination: " + URI.create(callback).getAuthority()
+                    + "\n\nTrust this server to request app and device diagnostics without further TV prompts?"
+                    + "\nOnly approve if you initiated the request from your remote.";
+            trustDialog = new AlertDialog.Builder(this)
+                    .setTitle("Trust DroidTV server")
                     .setMessage(message)
                     .setNegativeButton("Cancel", (dialog, which) -> showSaved())
-                    .setPositiveButton("Allow", (dialog, which) -> {
-                        status.setText("Connecting…");
-                        new Thread(() -> report(request, callback, server, token, mode), "companion-report").start();
-                    }).show();
+                    .setPositiveButton("Trust server", (dialog, which) ->
+                            startReport(request, callback, server, token, mode, key))
+                    .create();
+            trustDialog.show();
         } catch (Exception e) {
             status.setText("Invalid companion request.");
         }
     }
 
-    private static void validateServer(String value) {
+    static void validateServer(String value) {
         if (value == null || value.length() > 513) throw new IllegalArgumentException();
         URI uri = URI.create(value);
         if (!("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()))
@@ -183,7 +247,13 @@ public final class CompanionActivity extends Activity {
         if (!(ip.isSiteLocalAddress() || ula) || ip.isLoopbackAddress()) throw new IllegalArgumentException();
     }
 
-    private void report(int request, String callback, String server, String token, String mode) {
+    private void startReport(int request, String callback, String server, String token, String mode, String key) {
+        requestRunning = true;
+        status.setText("diagnostics".equals(mode) ? "Sending diagnostics…" : "Connecting…");
+        new Thread(() -> report(request, callback, server, token, mode, key), "companion-report").start();
+    }
+
+    private void report(int request, String callback, String server, String token, String mode, String key) {
         HttpURLConnection conn = null;
         try {
             JSONObject body = "diagnostics".equals(mode) ? Diagnostics.collect(this) : new JSONObject();
@@ -202,12 +272,14 @@ public final class CompanionActivity extends Activity {
             try (java.io.OutputStream out = conn.getOutputStream()) { out.write(data); }
             if (conn.getResponseCode() != 200) throw new IllegalStateException("Server rejected callback");
             runOnUiThread(() -> {
+                requestRunning = false;
                 if (isFinishing() || isDestroyed() || request != generation) return;
-                getPreferences(MODE_PRIVATE).edit().putString("server_url", server).apply();
+                getPreferences(MODE_PRIVATE).edit().putString("server_url", server).putString("trusted_key", key).apply();
                 display(server, "diagnostics".equals(mode) ? "Diagnostics sent • Scan to open the remote" : "Connected • Scan to open the remote");
             });
         } catch (Exception e) {
             runOnUiThread(() -> {
+                requestRunning = false;
                 if (!isFinishing() && !isDestroyed() && request == generation) status.setText("Could not reach the server. Try again from Admin.");
             });
         } finally {
