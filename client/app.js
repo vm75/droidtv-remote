@@ -395,7 +395,7 @@ createApp({
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || 'Could not save URL');
                 adminURL.value = data.public_url || '';
-                adminStatus.value = 'Saved. The companion refreshes its QR code automatically.';
+                adminStatus.value = 'Saved. TVs receive the latest URL on their next connection or diagnostic request.';
             } catch (error) {
                 adminStatus.value = error.message;
             } finally {

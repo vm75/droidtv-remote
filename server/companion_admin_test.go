@@ -10,10 +10,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAdminURLPersistence(t *testing.T) {
@@ -132,5 +134,40 @@ func TestCompanionChallenge(t *testing.T) {
 	delete(s.companionRequests, token)
 	if send("192.168.1.4", token).Code != 403 {
 		t.Fatal("expired challenge accepted")
+	}
+}
+
+func TestCompanionSettingsLink(t *testing.T) {
+	s := testServer(t)
+	local := &net.TCPAddr{IP: net.ParseIP("192.168.1.20")}
+	_, initial, err := s.companionURLs(local)
+	if err != nil || !strings.HasPrefix(initial, "http://192.168.1.20:") {
+		t.Fatalf("initial URL: %q %v", initial, err)
+	}
+	w, _ := requestJSON(t, s, http.MethodPut, "/api/admin/config", map[string]string{"public_url": "https://example.org/remote"})
+	if w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	_, display, err := s.companionURLs(local)
+	if err != nil || display != "https://example.org/remote/" {
+		t.Fatalf("latest URL: %q %v", display, err)
+	}
+	dir := t.TempDir()
+	cert, _, err := ensureCertificate(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := companionSettingsLink(cert, display, time.UnixMilli(1700000000000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(link)
+	if err != nil || u.Scheme != "droidtv" || u.Host != "settings" {
+		t.Fatalf("invalid settings link: %q %v", link, err)
+	}
+	q := u.Query()
+	key, signature, err := signCompanion(cert, "settings", "1700000000000", display)
+	if err != nil || q.Get("server") != display || q.Get("stamp") != "1700000000000" || q.Get("key") != key || q.Get("signature") != signature {
+		t.Fatal("settings link does not contain the latest signed URL")
 	}
 }

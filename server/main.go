@@ -62,7 +62,6 @@ func main() {
 	}()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go s.serveCompanionDiscovery(ctx)
 	<-ctx.Done()
 	s.mu.RLock()
 	ids := append([]string(nil), s.tvOrder...)

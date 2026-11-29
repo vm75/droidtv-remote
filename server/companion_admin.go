@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -88,6 +89,55 @@ func (s *Server) handleAdminConfig(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, 200, map[string]string{"public_url": value})
 }
 
+// Use the address of the existing TV connection, never a guessed LAN address.
+func (s *Server) companionURLs(addr net.Addr) (string, string, error) {
+	local, ok := addr.(*net.TCPAddr)
+	if !ok || !local.IP.IsPrivate() || local.Zone != "" {
+		return "", "", errors.New("private LAN address required")
+	}
+	s.mu.RLock()
+	cfg := s.config
+	s.mu.RUnlock()
+	lan := "http://" + net.JoinHostPort(local.IP.String(), strconv.Itoa(serverPort(cfg))) + "/"
+	display, err := normalizePublicURL(cfg.PublicURL)
+	if err != nil {
+		return "", "", err
+	}
+	if display == "" {
+		display = lan
+	}
+	return lan, display, nil
+}
+
+func companionSettingsLink(cert tls.Certificate, display string, now time.Time) (string, error) {
+	stamp := strconv.FormatInt(now.UnixMilli(), 10)
+	key, signature, err := signCompanion(cert, "settings", stamp, display)
+	if err != nil {
+		return "", err
+	}
+	query := url.Values{"server": {display}, "stamp": {stamp}, "key": {key}, "signature": {signature}}
+	return "droidtv://settings?" + query.Encode(), nil
+}
+
+// Best effort: the normal remote connection must work even without the companion.
+// The latest persisted URL is read on each successful connection/reconnection.
+func (s *Server) syncCompanionSettings(remote *Remote) {
+	if remote == nil || remote.conn == nil {
+		return
+	}
+	_, display, err := s.companionURLs(remote.conn.LocalAddr())
+	if err != nil {
+		return
+	}
+	link, err := companionSettingsLink(remote.cert, display, time.Now())
+	if err == nil {
+		err = remote.Launch(link)
+	}
+	if err != nil {
+		log.Printf("companion settings sync: %v", err)
+	}
+}
+
 func (s *Server) handleCompanionRequest(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var in struct {
@@ -111,23 +161,11 @@ func (s *Server) handleCompanionRequest(w http.ResponseWriter, r *http.Request) 
 		jsonResponse(w, 200, map[string]string{"status": "sent"})
 		return
 	}
-	local, localOK := remote.conn.LocalAddr().(*net.TCPAddr)
 	peer, peerOK := remote.conn.RemoteAddr().(*net.TCPAddr)
-	if !localOK || !peerOK || !local.IP.IsPrivate() || local.Zone != "" {
-		apiError(w, 409, "A directly reachable private LAN address is required for companion callbacks")
+	lan, display, err := s.companionURLs(remote.conn.LocalAddr())
+	if !peerOK || err != nil {
+		apiError(w, 409, "A directly reachable private LAN address and valid server URL are required for companion callbacks")
 		return
-	}
-	s.mu.RLock()
-	cfg := s.config
-	s.mu.RUnlock()
-	lan := "http://" + net.JoinHostPort(local.IP.String(), strconv.Itoa(serverPort(cfg))) + "/"
-	display, err := normalizePublicURL(cfg.PublicURL)
-	if err != nil {
-		apiError(w, 400, err.Error())
-		return
-	}
-	if display == "" {
-		display = lan
 	}
 	var secret [32]byte
 	if _, err := rand.Read(secret[:]); err != nil {

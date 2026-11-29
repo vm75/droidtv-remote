@@ -14,6 +14,5 @@ COPY client/ /app/client/
 ARG SERVER_PORT=7503
 ENV SERVER_PORT=${SERVER_PORT}
 EXPOSE ${SERVER_PORT}
-EXPOSE 7503/udp
 VOLUME ["/app/data"]
 ENTRYPOINT ["/app/droidtv-remote"]

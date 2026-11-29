@@ -7,8 +7,6 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.Gravity;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -31,12 +29,8 @@ public final class CompanionActivity extends Activity {
     private int generation;
     private android.widget.Button updateButton;
     private CompanionUpdater updater;
-    private final Handler discoveryHandler = new Handler(Looper.getMainLooper());
-    private boolean visible;
-    private boolean discoveryRunning;
     private boolean requestRunning;
     private AlertDialog trustDialog;
-    private final Runnable discoveryTask = this::discover;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -80,51 +74,12 @@ public final class CompanionActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        visible = true;
-        discoveryHandler.removeCallbacks(discoveryTask);
-        discoveryHandler.post(discoveryTask);
-    }
-
-    @Override protected void onPause() {
-        visible = false;
-        discoveryHandler.removeCallbacks(discoveryTask);
-        super.onPause();
+        String saved = getPreferences(MODE_PRIVATE).getString("server_url", "");
+        if (!requestRunning && !updater.isBusy() && !saved.contentEquals(address.getText())) showSaved();
     }
 
     private String trustedKey() {
         return getPreferences(MODE_PRIVATE).getString("trusted_key", "");
-    }
-
-    private void discover() {
-        if (!visible) return;
-        if (discoveryRunning || requestRunning || updater.isBusy() || (trustDialog != null && trustDialog.isShowing())) {
-            discoveryHandler.postDelayed(discoveryTask, 15000);
-            return;
-        }
-        discoveryRunning = true;
-        String pinned = trustedKey();
-        new Thread(() -> {
-            CompanionDiscovery.Result result = CompanionDiscovery.find(pinned);
-            runOnUiThread(() -> {
-                discoveryRunning = false;
-                if (!visible || isFinishing() || isDestroyed()) return;
-                if (!requestRunning && !updater.isBusy() && (trustDialog == null || !trustDialog.isShowing()) && pinned.equals(trustedKey())) {
-                    if (result.server != null) {
-                        String previous = getPreferences(MODE_PRIVATE).getString("server_url", "");
-                        if (!result.server.equals(previous) || qr.getVisibility() != android.view.View.VISIBLE) {
-                            if (!pinned.isEmpty()) getPreferences(MODE_PRIVATE).edit().putString("server_url", result.server).apply();
-                            display(result.server, pinned.isEmpty() ? "LAN server found • Verify URL before scanning" : "Scan to open the remote");
-                        }
-                    } else if (result.multiple && pinned.isEmpty()) {
-                        qr.setVisibility(android.view.View.GONE);
-                        address.setText("");
-                        status.setText("Multiple LAN servers found. Download diagnostics from your chosen server once to establish trust.");
-                    }
-                }
-                discoveryHandler.removeCallbacks(discoveryTask);
-                discoveryHandler.postDelayed(discoveryTask, 15000);
-            });
-        }, "companion-discovery").start();
     }
 
     private void showUpdateOptions() {
@@ -154,9 +109,9 @@ public final class CompanionActivity extends Activity {
         if (saved.isEmpty()) {
             qr.setVisibility(android.view.View.GONE);
             address.setText("");
-            status.setText("Looking for a paired DroidTV server on the LAN…");
+            status.setText("Waiting for server settings • Connect to this TV from the remote.");
         } else {
-            display(saved, "Scan to open the remote • Last confirmed server");
+            display(saved, trustedKey().isEmpty() ? "Verify the server URL before scanning" : "Scan to open the remote");
         }
     }
 
@@ -199,7 +154,7 @@ public final class CompanionActivity extends Activity {
             validateCallback(callback);
             String key = uri.getQueryParameter("key");
             String signature = uri.getQueryParameter("signature");
-            if (!CompanionDiscovery.verify(key, signature, "request", mode, token, callback, server)) {
+            if (!CompanionAuth.verify(key, signature, "request", mode, token, callback, server)) {
                 throw new SecurityException("Unsigned companion request");
             }
             if (requestRunning || (trustDialog != null && trustDialog.isShowing())) return;
@@ -271,7 +226,7 @@ public final class CompanionActivity extends Activity {
                     out.write(buffer, 0, n);
                 }
                 JSONObject response = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
-                if (!CompanionDiscovery.verify(key, response.getString("signature"), "challenge", token, nonce)) {
+                if (!CompanionAuth.verify(key, response.getString("signature"), "challenge", token, nonce)) {
                     throw new SecurityException("Server identity mismatch");
                 }
             }

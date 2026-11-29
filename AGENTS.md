@@ -28,7 +28,7 @@ Companion releases use VERSION for versionName and a monotonic semver-derived ve
 
 ## Coding style
 
-The PWA uses one consolidated launcher list. Only per-TV enabled IDs are reorderable; disabled shared launchers are alphabetical. Preserve unsaved per-TV drafts across TV switches and shared edits, prune deleted IDs, and keep legacy shared reorder REST/MCP APIs compatible. The top TV selector targets diagnostic downloads. Admin has only URL configuration and diagnostics. QR discovery is foreground-only on the TV, via signed UDP 7503 responses from registered paired servers; never automatically launch the companion when a TV connects.
+The PWA uses one consolidated launcher list. Only per-TV enabled IDs are reorderable; disabled shared launchers are alphabetical. Preserve unsaved per-TV drafts across TV switches and shared edits, prune deleted IDs, and keep legacy shared reorder REST/MCP APIs compatible. The top TV selector targets diagnostic downloads. Admin has only URL configuration and diagnostics. Send the persisted current URL in a signed, short-lived settings intent on each successful TV connection/reconnection, and in diagnostic requests. The companion settings activity has no display and finishes immediately; do not open the branded screen on ordinary connection. No discovery, polling, extra ports, or background service. Settings sync is best effort and must not block normal remote operation if the companion is missing.
 
 Use standard Go formatting and naming. Keep packages small, errors explicit, shared state synchronized, and HTTP response structures stable. Prefer the standard library. Do not introduce an external dependency when the required behavior is small enough to implement clearly in the repository.
 
