@@ -62,6 +62,16 @@ global.Vue = {
 };
 
 global.fetch = async (url, options = {}) => {
+    if (url === 'api/admin/config') {
+        if (options.method === 'PUT') {
+            return response(JSON.parse(options.body));
+        }
+        return response({ public_url: '' });
+    }
+    if (url === 'api/admin/companion') {
+        assert.equal(JSON.parse(options.body).tv_id, 'living');
+        return response({ server_url: 'https://remote.example.com/remote/' });
+    }
     if (url === 'api/tvs') {
         return response({
             tvs: [
@@ -184,6 +194,11 @@ mountedCallbacks[0]();
     exposed.connectionStatus.value = false;
 
     await exposed.openLauncherView();
+    exposed.adminURL.value = 'https://remote.example.com/remote/';
+    await exposed.saveAdmin();
+    assert.match(exposed.adminStatus.value, /Saved/);
+    await exposed.requestCompanion('qr');
+    assert.match(exposed.adminStatus.value, /QR code displayed/);
     assert.equal(exposed.currentView.value, 'apps');
     assert.equal(exposed.allApps.value.length, 2);
     assert.equal(exposed.configuredTvId.value, 'living');

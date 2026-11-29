@@ -35,6 +35,10 @@ createApp({
         const autoEnter = ref(true);
         const currentView = ref('remote');
         const allApps = ref([]);
+        const adminURL = ref('');
+        const adminStatus = ref('');
+        const savingAdmin = ref(false);
+        const companionBusy = ref(false);
         const configuredTvId = ref('');
         const configuredAppIds = ref([]);
         const savingTvApps = ref(false);
@@ -338,12 +342,79 @@ createApp({
             allApps.value = data.apps || [];
         };
 
+        const loadAdmin = async () => {
+            try {
+                const response = await fetch('api/admin/config');
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Could not load admin settings');
+                adminURL.value = data.public_url || '';
+            } catch (error) {
+                adminStatus.value = error.message;
+            }
+        };
+
+        const saveAdmin = async () => {
+            savingAdmin.value = true;
+            adminStatus.value = '';
+            try {
+                const response = await fetch('api/admin/config', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ public_url: adminURL.value.trim() })
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Could not save URL');
+                adminURL.value = data.public_url || '';
+                adminStatus.value = 'Saved. Use Show QR or Download diagnostics to update the TV.';
+            } catch (error) {
+                adminStatus.value = error.message;
+            } finally {
+                savingAdmin.value = false;
+            }
+        };
+
+        const requestCompanion = async (mode) => {
+            if (!configuredTvId.value || companionBusy.value) return;
+            companionBusy.value = true;
+            adminStatus.value = 'Approve the request on the selected TV.';
+            try {
+                const response = await fetch('api/admin/companion', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ tv_id: configuredTvId.value, mode })
+                });
+                if (!response.ok) {
+                    const data = await response.json();
+                    throw new Error(data.error || 'Companion request failed');
+                }
+                if (mode === 'diagnostics') {
+                    const blob = await response.blob();
+                    const link = document.createElement('a');
+                    const objectURL = URL.createObjectURL(blob);
+                    link.href = objectURL;
+                    link.download = 'droidtv-diagnostics.json';
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    setTimeout(() => URL.revokeObjectURL(objectURL), 1000);
+                    adminStatus.value = 'Diagnostics downloaded.';
+                } else {
+                    const data = await response.json();
+                    adminStatus.value = 'QR code displayed: ' + data.server_url;
+                }
+            } catch (error) {
+                adminStatus.value = error.message;
+            } finally {
+                companionBusy.value = false;
+            }
+        };
+
         const openLauncherView = async () => {
             currentView.value = 'apps';
             showTvMenu.value = false;
             configuredTvId.value = selectedTvId.value || (tvs.value[0] ? tvs.value[0].id : '');
             try {
-                await Promise.all([loadApps(), refreshTvs()]);
+                await Promise.all([loadApps(), refreshTvs(), loadAdmin()]);
                 syncConfiguredApps();
             } catch (error) {
                 showError(error.message || 'Failed to load app launchers');
@@ -1183,6 +1254,12 @@ createApp({
             pwaHelpMessage,
             currentView,
             allApps,
+            adminURL,
+            adminStatus,
+            savingAdmin,
+            companionBusy,
+            saveAdmin,
+            requestCompanion,
             configuredTvId,
             configuredAppIds,
             orderedTvApps,

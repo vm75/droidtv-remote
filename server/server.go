@@ -77,6 +77,8 @@ type Server struct {
 	mux               *http.ServeMux
 	eventTimeout      time.Duration
 	inactivityTimeout time.Duration
+	companionMu       sync.Mutex
+	companionRequests map[string]*companionRequest
 }
 
 func NewServer(root, version string) (*Server, error) {
@@ -662,6 +664,10 @@ func decodeJSON(r *http.Request, v any) error {
 func (s *Server) routes() {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/status", s.handleStatus)
+	m.HandleFunc("GET /api/admin/config", s.handleAdminConfig)
+	m.HandleFunc("PUT /api/admin/config", s.handleAdminConfig)
+	m.HandleFunc("POST /api/admin/companion", s.handleCompanionRequest)
+	m.HandleFunc("POST /api/companion/report", s.handleCompanionReport)
 	m.HandleFunc("GET /api/tvs", s.handleTVs)
 	m.HandleFunc("POST /api/tvs", s.handleAddTV)
 	m.HandleFunc("DELETE /api/tvs/{tv_id}", s.handleForgetTV)

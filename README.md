@@ -92,6 +92,12 @@ For Google TV Live, try a launcher target of `droidtv-key://297` (featured app),
 
 Foreground browser volume-key events are forwarded to the selected connected TV when the OS/browser delivers them. Most mobile PWAs cannot intercept physical volume buttons; on-screen volume buttons continue to work everywhere.
 
+### Companion admin and QR code
+
+At the bottom of **App launchers → Admin**, optionally save a reverse-proxy base URL (including its trailing subpath). The server persists it as `public_url` in `data/config.yaml`; blank uses the private LAN address of the paired TV connection and effective HTTP port. Select a connected TV and choose **Show QR** or **Download diagnostics**, then approve on the TV. The companion remembers the last confirmed URL and displays its QR code when opened; it does not monitor the connection in the background.
+
+Diagnostics are downloaded as JSON (device model/Android version, companion and launcher versions, visible launchable packages, exported Google TV Home activities, required permissions, and best-effort manifest intent filters). No certificates, pairing codes, tokens, or account details are included. Reports are transient and use a one-time token bound to the selected TV's IP. The TV must reach the server directly over trusted LAN HTTP; the reverse-proxy URL is only for the QR code. No additional port or service. The Admin section uses the same access controls as the rest of the PWA; do not expose it publicly without authentication. A bridged Docker network may not provide a reachable callback IP; use host networking. Reverse proxies must allow a request of up to 55 seconds.
+
 ## Runtime data and configuration
 
 The mounted `data/` directory remains fully compatible:

@@ -1,0 +1,197 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const companionReportLimit = 2 * 1024 * 1024
+
+type companionRequest struct {
+	peer   net.IP
+	mode   string
+	result chan json.RawMessage
+}
+
+func normalizePublicURL(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", nil
+	}
+	u, err := url.Parse(value)
+	if err != nil || len(value) > 512 || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" {
+		return "", errors.New("Enter an HTTP(S) base URL without credentials, query or fragment")
+	}
+	return strings.TrimRight(u.String(), "/") + "/", nil
+}
+
+// Update only the top-level key, preserving comments, port and legacy data.
+func savePublicURL(path, value string) error {
+	b, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	lines := strings.Split(string(b), "\n")
+	out := make([]string, 0, len(lines)+1)
+	for _, line := range lines {
+		key, _, ok := splitYAML(line)
+		if ok && key == "public_url" && line == strings.TrimLeft(line, " \t") {
+			continue
+		}
+		out = append(out, line)
+	}
+	return writeAtomic(path, []byte("public_url: "+quoteYAML(value)+"\n"+strings.Join(out, "\n")))
+}
+
+func (s *Server) handleAdminConfig(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodPut {
+		var in struct {
+			PublicURL *string `json:"public_url"`
+		}
+		if err := decodeJSON(r, &in); err != nil || in.PublicURL == nil {
+			apiError(w, 400, "public_url is required")
+			return
+		}
+		value, err := normalizePublicURL(*in.PublicURL)
+		if err != nil {
+			apiError(w, 400, err.Error())
+			return
+		}
+		s.mu.Lock()
+		err = savePublicURL(filepath.Join(s.root, "data", "config.yaml"), value)
+		if err == nil {
+			s.config.PublicURL = value
+		}
+		s.mu.Unlock()
+		if err != nil {
+			apiError(w, 500, "Could not save server URL")
+			return
+		}
+	}
+	s.mu.RLock()
+	value := s.config.PublicURL
+	s.mu.RUnlock()
+	jsonResponse(w, 200, map[string]string{"public_url": value})
+}
+
+func (s *Server) handleCompanionRequest(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var in struct {
+		TVID string `json:"tv_id"`
+		Mode string `json:"mode"`
+	}
+	if err := decodeJSON(r, &in); err != nil || (in.Mode != "qr" && in.Mode != "diagnostics") || in.TVID == "" {
+		apiError(w, 400, "tv_id and mode (qr or diagnostics) are required")
+		return
+	}
+	id, _, remote := s.remoteFor(in.TVID)
+	if remote == nil || remote.conn == nil {
+		apiError(w, 409, "Connect to the selected TV first")
+		return
+	}
+	local, localOK := remote.conn.LocalAddr().(*net.TCPAddr)
+	peer, peerOK := remote.conn.RemoteAddr().(*net.TCPAddr)
+	if !localOK || !peerOK || !local.IP.IsPrivate() || local.Zone != "" {
+		apiError(w, 409, "A directly reachable private LAN address is required for companion callbacks")
+		return
+	}
+	s.mu.RLock()
+	cfg := s.config
+	s.mu.RUnlock()
+	lan := "http://" + net.JoinHostPort(local.IP.String(), strconv.Itoa(serverPort(cfg))) + "/"
+	display, err := normalizePublicURL(cfg.PublicURL)
+	if err != nil {
+		apiError(w, 400, err.Error())
+		return
+	}
+	if display == "" {
+		display = lan
+	}
+	var secret [32]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		apiError(w, 500, "Could not create request token")
+		return
+	}
+	token := hex.EncodeToString(secret[:])
+	pending := &companionRequest{peer: peer.IP, mode: in.Mode, result: make(chan json.RawMessage, 1)}
+	s.companionMu.Lock()
+	if len(s.companionRequests) >= 16 {
+		s.companionMu.Unlock()
+		apiError(w, 429, "Too many companion requests")
+		return
+	}
+	if s.companionRequests == nil {
+		s.companionRequests = make(map[string]*companionRequest)
+	}
+	s.companionRequests[token] = pending
+	s.companionMu.Unlock()
+	defer func() {
+		s.companionMu.Lock()
+		delete(s.companionRequests, token)
+		s.companionMu.Unlock()
+	}()
+	release := s.beginClientSession(id)
+	defer release()
+	query := url.Values{"callback": {lan + "api/companion/report"}, "server": {display}, "token": {token}, "mode": {in.Mode}}
+	if err := remote.Launch("droidtv://connect?" + query.Encode()); err != nil {
+		apiError(w, 502, "Could not send companion request")
+		return
+	}
+	select {
+	case report := <-pending.result:
+		if in.Mode == "diagnostics" {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Disposition", "attachment; filename=droidtv-diagnostics.json")
+			_, _ = w.Write(report)
+		} else {
+			jsonResponse(w, 200, map[string]string{"server_url": display})
+		}
+	case <-time.After(55 * time.Second):
+		apiError(w, 504, "No companion response. Install the latest APK, approve the TV prompt, and check LAN access")
+	case <-r.Context().Done():
+	}
+}
+
+func (s *Server) handleCompanionReport(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil || !ok || len(token) != 64 {
+		apiError(w, 403, "Invalid companion request")
+		return
+	}
+	s.companionMu.Lock()
+	pending := s.companionRequests[token]
+	s.companionMu.Unlock()
+	if pending == nil || !pending.peer.Equal(net.ParseIP(host)) {
+		apiError(w, 403, "Invalid or expired companion request")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, companionReportLimit))
+	var report map[string]json.RawMessage
+	if err != nil || json.Unmarshal(body, &report) != nil || report == nil || string(report["mode"]) != strconv.Quote(pending.mode) {
+		apiError(w, 400, "Invalid companion report")
+		return
+	}
+	s.companionMu.Lock()
+	defer s.companionMu.Unlock()
+	if s.companionRequests[token] != pending {
+		apiError(w, 403, "Invalid or expired companion request")
+		return
+	}
+	delete(s.companionRequests, token)
+	pending.result <- json.RawMessage(body)
+	jsonResponse(w, 200, map[string]string{"status": "ok"})
+}
