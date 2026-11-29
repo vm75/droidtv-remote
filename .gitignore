@@ -21,3 +21,8 @@ compose.yml
 
 # Logs
 *.log
+
+# Android release signing keys (keep outside the checkout)
+*.p12
+*.jks
+*.keystore

@@ -56,9 +56,35 @@ Release APKs are attached to GitHub Releases as `droidtv-companion.apk`. The bui
 
 APK signing is free. JDK's `keytool` creates a self-signed certificate and its private key; no purchased certificate, paid developer license or Google Play developer account is needed to sign an APK. Android developer verification and Play Store distribution are separate from signing.
 
+#### Automated setup (Arch Linux and Debian)
+
+From a checkout of the dev branch, as your normal user:
+
+```bash
+./companion/setup-signing.sh
+```
+
+The script installs the distribution's signing prerequisites (OpenJDK, GitHub CLI, coreutils and CA certificates), creates the PKCS12 signing key under `~/.droidtv-signing/` with restricted permissions, or verifies and reuses an existing key. Only the package manager runs under sudo. On Arch, keep the system up to date before installing packages; the script does not refresh package databases or perform a system upgrade. On Debian, the default headless JDK is sufficient for key generation (JDK 17 on Debian 12, JDK 21 on Debian 13). CI still uses JDK 17 for APK builds.
+
+To install prerequisites, create or reuse the key and configure both GitHub secrets in one run:
+
+```bash
+./companion/setup-signing.sh --upload-secrets
+```
+
+Or, after the initial setup, skip package installation:
+
+```bash
+./companion/setup-signing.sh --skip-install --upload-secrets
+```
+
+The upload requires repository secret-management permission. Existing secrets require explicit confirmation and an existing local keystore; the script refuses to generate a new key if signing secrets already exist. Always restore your original key from backup if it is missing. Passwords are entered interactively and never written to disk or passed as command-line arguments. Back up the key and password separately. The script does not install Gradle or the Android SDK; the release workflow handles APK compilation and signing.
+
+After setup, follow **step 4** below to publish. The manual equivalent is retained for other distributions.
+
 #### 1. Prerequisites
 
-Install JDK 17 and the GitHub CLI (`gh`). These commands use Bash or a compatible Unix shell (Linux, macOS or WSL). Authenticate with a GitHub account that can manage Actions secrets for this repository:
+Install a JDK with keytool (17 or newer) and the GitHub CLI (`gh`). These commands use Bash or a compatible Unix shell (Linux, macOS or WSL). Authenticate with a GitHub account that can manage Actions secrets for this repository:
 
 ```bash
 java -version

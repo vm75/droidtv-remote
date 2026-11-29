@@ -27,6 +27,7 @@ dev-container:
 	podman compose -f compose-dev.yml up --build
 
 test:
+	bash -n companion/setup-signing.sh
 	test -z "$$(gofmt -l server)"
 	$(GO) test -race ./...
 	$(GO) vet ./...
