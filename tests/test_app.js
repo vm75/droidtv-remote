@@ -13,6 +13,7 @@ const intervalCallbacks = [];
 const connectRequests = [];
 const tvAppRequests = [];
 const appSaveRequests = [];
+const keyRequests = [];
 const appReorderRequests = [];
 let failNextStatus = false;
 let exposed;
@@ -27,7 +28,7 @@ global.window = {
     location: { pathname: '/remote/', hostname: 'localhost' },
     localStorage: storage,
     matchMedia: () => ({ matches: false }),
-    addEventListener() {},
+    addEventListener(name, callback) { if (name === 'keydown') global.handleRemoteKey = callback; },
     removeEventListener() {},
     isSecureContext: true,
     navigator: null,
@@ -132,6 +133,10 @@ global.fetch = async (url, options = {}) => {
             version: 'test'
         });
     }
+    if (url === 'api/send_key') {
+        keyRequests.push(JSON.parse(options.body));
+        return response({ status: 'ok' });
+    }
     if (url === 'api/connect') {
         connectRequests.push(JSON.parse(options.body));
         return response({ status: 'connecting' });
@@ -165,6 +170,18 @@ mountedCallbacks[0]();
     await exposed.selectTv('living');
     assert.equal(exposed.selectedTvId.value, 'living');
     assert.deepEqual(connectRequests.at(-1), { tv_id: 'living' });
+
+    let prevented = false;
+    exposed.connectionStatus.value = true;
+    global.handleRemoteKey({ key: 'AudioVolumeUp', target: { tagName: 'INPUT' }, preventDefault() { prevented = true; } });
+    await flushPromises();
+    assert.equal(prevented, true);
+    assert.deepEqual(keyRequests.at(-1), { key: 'KEYCODE_VOLUME_UP', tv_id: 'living' });
+    document.hidden = true;
+    global.handleRemoteKey({ key: 'AudioVolumeDown', preventDefault() { throw new Error('hidden PWA intercepted volume'); } });
+    assert.equal(keyRequests.length, 1);
+    document.hidden = false;
+    exposed.connectionStatus.value = false;
 
     await exposed.openLauncherView();
     assert.equal(exposed.currentView.value, 'apps');

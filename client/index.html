@@ -529,10 +529,22 @@
                 <label class="block text-sm text-gray-300 mb-2" for="app-name">Name</label>
                 <input id="app-name" v-model="appFormName" type="text" maxlength="100" required placeholder="Netflix"
                     class="w-full px-4 py-3 mb-4 bg-slate-800 text-white rounded-xl border border-slate-600 focus:border-blue-400 focus:outline-none">
-                <label class="block text-sm text-gray-300 mb-2" for="app-package">Android package ID</label>
-                <input id="app-package" v-model="appFormPackageId" type="text" maxlength="255" required
+                <label class="block text-sm text-gray-300 mb-2" for="app-package">Package ID or launch URL</label>
+                <input id="app-package" v-model="appFormPackageId" type="text" maxlength="2048" required
                     placeholder="com.netflix.ninja" autocapitalize="none" autocomplete="off"
                     class="w-full px-4 py-3 mb-4 bg-slate-800 text-white rounded-xl border border-slate-600 focus:border-blue-400 focus:outline-none">
+                <label class="flex items-center gap-2 text-sm text-gray-300 mb-2">
+                    <input type="checkbox" v-model="appFormCompanion" class="accent-blue-500">
+                    Use DroidTV Companion (exact package launch)
+                </label>
+                <div v-if="appFormCompanion" class="mb-4">
+                    <label class="block text-sm text-gray-300 mb-2" for="app-install">Install URL (optional)</label>
+                    <input id="app-install" v-model="appFormInstallURL" type="text" maxlength="1500"
+                        placeholder="Default: Google Play; none to disable" autocapitalize="none" autocomplete="off"
+                        class="w-full px-4 py-3 bg-slate-800 text-white rounded-xl border border-slate-600">
+                    <p class="text-xs text-gray-400 mt-1">Requires the companion on every TV using this launcher. HTTPS or market details URL.</p>
+                </div>
+                <p v-else class="text-xs text-gray-400 mb-4">Use a native deep link, package ID, or droidtv-key://297 to test the Google TV featured-app key.</p>
                 <label class="block text-sm text-gray-300 mb-2" for="app-icon">Upload icon</label>
                 <input id="app-icon" type="file" accept="image/png,image/jpeg,image/webp,image/gif"
                     @change="handleAppIconChange"

@@ -27,6 +27,14 @@
 - MCP tools for every REST capability at `/mcp`
 - Minimal static container image with no runtime package dependencies
 
+## Optional Android TV companion
+
+Install [DroidTV Companion](https://github.com/vm75/droidtv-remote/blob/dev/companion/README.md) on TVs where package launches fail. It handles exact installed package names (including sideloaded apps) and opens an install page when a launchable app is unavailable. Use **Use DroidTV Companion** in the PWA launcher editor and optionally provide an HTTPS or Play Store details URL; leave blank for Google Play, or use `none` to disable the fallback. Existing deep links and data files remain compatible. Enable companion launchers only on TVs with the APK installed.
+
+For Google TV Live, try a launcher target of `droidtv-key://297` (featured app), `droidtv-key://172` (guide), or `droidtv-key://170` (TV). These are firmware-dependent, not guaranteed Live-tab shortcuts. The companion's local inventory can identify Freeplay and exported Google TV Home activities.
+
+Foreground browser volume-key events are forwarded to the selected connected TV when the OS/browser delivers them. Most mobile PWAs cannot intercept physical volume buttons; on-screen volume buttons continue to work everywhere.
+
 ## Quick start
 
 ```yaml

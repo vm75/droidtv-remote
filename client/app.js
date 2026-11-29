@@ -42,6 +42,8 @@ createApp({
         const editingAppId = ref('');
         const appFormName = ref('');
         const appFormPackageId = ref('');
+        const appFormCompanion = ref(false);
+        const appFormInstallURL = ref('');
         const appFormIconClass = ref('');
         const appIconFile = ref(null);
         const editingAppHasUploadedIcon = ref(false);
@@ -386,6 +388,8 @@ createApp({
             editingAppId.value = '';
             appFormName.value = '';
             appFormPackageId.value = '';
+            appFormCompanion.value = false;
+            appFormInstallURL.value = '';
             appFormIconClass.value = '';
             appIconFile.value = null;
             editingAppHasUploadedIcon.value = false;
@@ -401,6 +405,20 @@ createApp({
             editingAppId.value = app.id;
             appFormName.value = app.name;
             appFormPackageId.value = app.package_id;
+            appFormCompanion.value = false;
+            appFormInstallURL.value = '';
+            try {
+                const target = new URL(app.package_id);
+                // Leave explicit activity/advanced URI configurations in the raw target field.
+                if (target.protocol === 'droidtv:' && target.host === 'launch' &&
+                    target.searchParams.has('id') && !target.searchParams.has('activity')) {
+                    appFormPackageId.value = target.searchParams.get('id');
+                    appFormInstallURL.value = target.searchParams.get('install') || '';
+                    appFormCompanion.value = true;
+                }
+            } catch (error) {
+                // Ordinary package IDs are not URLs.
+            }
             appFormIconClass.value = app.icon_class || (app.has_uploaded_icon ? '' : (app.icon || ''));
             appIconFile.value = null;
             editingAppHasUploadedIcon.value = Boolean(app.has_uploaded_icon);
@@ -415,10 +433,31 @@ createApp({
 
         const saveApp = async () => {
             const name = appFormName.value.trim();
-            const packageId = appFormPackageId.value.trim();
+            let packageId = appFormPackageId.value.trim();
             if (!name || !packageId) {
                 showError('Enter an app name and Android package ID');
                 return;
+            }
+            if (appFormCompanion.value) {
+                if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(packageId)) {
+                    showError('Enter the exact installed Android package ID');
+                    return;
+                }
+                const install = appFormInstallURL.value.trim();
+                if (install && install !== 'none') {
+                    try {
+                        const target = new URL(install);
+                        if (!((target.protocol === 'https:' && target.hostname && !target.username && !target.password) ||
+                            (target.protocol === 'market:' && target.hostname === 'details' && target.searchParams.get('id')))) {
+                            throw new Error('Invalid install URL');
+                        }
+                    } catch (error) {
+                        showError('Use an HTTPS install URL, market://details?id=..., or none');
+                        return;
+                    }
+                }
+                packageId = 'droidtv://launch?id=' + encodeURIComponent(packageId) +
+                    (install ? '&install=' + encodeURIComponent(install) : '');
             }
             savingApp.value = true;
             const formData = new FormData();
@@ -749,6 +788,20 @@ createApp({
          * Global keyboard listener for D-pad and navigation
          */
         const handleGlobalKeyDown = (event) => {
+            // Only forward volume events actually delivered by the foreground browser.
+            const volumeKeys = {
+                AudioVolumeUp: 'KEYCODE_VOLUME_UP', VolumeUp: 'KEYCODE_VOLUME_UP',
+                AudioVolumeDown: 'KEYCODE_VOLUME_DOWN', VolumeDown: 'KEYCODE_VOLUME_DOWN',
+                AudioVolumeMute: 'KEYCODE_VOLUME_MUTE', VolumeMute: 'KEYCODE_VOLUME_MUTE'
+            };
+            const volumeKey = volumeKeys[event.key] || volumeKeys[event.code];
+            if (volumeKey) {
+                if (!document.hidden && connectionStatus.value && !event.defaultPrevented) {
+                    event.preventDefault();
+                    if (!event.repeat || volumeKey !== 'KEYCODE_VOLUME_MUTE') sendKey(volumeKey);
+                }
+                return;
+            }
             // If the user is typing in an input field, don't trigger global hotkeys
             const isInputFocus = event.target.tagName === 'INPUT' ||
                 event.target.tagName === 'TEXTAREA' ||
@@ -1138,6 +1191,8 @@ createApp({
             editingAppId,
             appFormName,
             appFormPackageId,
+            appFormCompanion,
+            appFormInstallURL,
             appFormIconClass,
             appIconFile,
             editingAppHasUploadedIcon,

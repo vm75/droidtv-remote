@@ -6,6 +6,8 @@
 
 Runtime settings use `data/config.yaml`; managed records use `data/tvs.yaml` and `data/apps.yaml`; uploaded icons use `data/icons/`; generated credentials live under `data/tvs/<tv-id>/`. Begin with `config.yaml.example`. `VERSION` is the single release version and is substituted into PWA entry assets at serve time.
 
+The optional `companion/` Android project is built independently of the Go container. Preserve its no-network-listener design; use public launch intents and validate all incoming custom URI parameters. Test with `gradle -p companion :app:assembleDebug :app:lintDebug` using JDK 17, Gradle 8.9, and Android SDK 35.
+
 ## Build, test, and development commands
 
 - `mkdir -p data && cp config.yaml.example data/config.yaml` creates local runtime configuration.

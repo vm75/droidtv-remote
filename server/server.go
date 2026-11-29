@@ -944,7 +944,7 @@ func validateApp(name, pkg, icon string) error {
 	if strings.TrimSpace(name) == "" || len(name) > 100 {
 		return errors.New("App name is required (100 characters maximum)")
 	}
-	if strings.TrimSpace(pkg) == "" || len(pkg) > 255 || strings.IndexFunc(pkg, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' }) >= 0 {
+	if strings.TrimSpace(pkg) == "" || len(pkg) > 2048 || (!strings.HasPrefix(pkg, "droidtv://launch?") && len(pkg) > 255) || strings.IndexFunc(pkg, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' }) >= 0 {
 		return errors.New("A valid Android package ID is required")
 	}
 	if icon != "" && !regexp.MustCompile(`^mdi-[A-Za-z0-9-]{1,90}$`).MatchString(icon) {
