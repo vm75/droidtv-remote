@@ -15,7 +15,8 @@ Companion releases use VERSION for versionName and a monotonic semver-derived ve
 ## Build, test, and development commands
 
 - `mkdir -p data && cp config.yaml.example data/config.yaml` creates local runtime configuration.
-- `go run ./server` starts the service on port 7503.
+- `make dev` builds and starts the foreground development server (port 7503 by default); `make dev-stop` sends SIGTERM to that tracked process from another terminal in the same Linux checkout. Requires `flock` (util-linux) and `/proc`; keep the PID/lock and binary in ignored `dev/`. `make stop` remains the production container stop target.
+- `go run ./server` starts an untracked foreground server; stop it with Ctrl+C.
 - `go build -trimpath -o droidtv-remote ./server` creates a local binary.
 - `gofmt -w server` formats server code.
 - `go test -race ./...` runs server tests and the race detector.

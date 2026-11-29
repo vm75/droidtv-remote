@@ -107,3 +107,5 @@ PWA entry files receive the released `VERSION` at serve time and are sent with n
 - [GHCR package](https://github.com/vm75/droidtv-remote/pkgs/container/droidtv-remote)
 - [Issue tracker](https://github.com/vm75/droidtv-remote/issues)
 - [License](https://github.com/vm75/droidtv-remote/blob/main/LICENSE)
+
+For local source development on Linux, `make dev` starts the foreground server and `make dev-stop` stops it from another terminal in the same checkout (requires util-linux `flock`). This is separate from the production container lifecycle.

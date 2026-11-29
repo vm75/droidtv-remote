@@ -180,6 +180,8 @@ The MCP endpoint follows the same prefix handling, so both `/mcp` and a retained
 
 ## Development and verification
 
+On Linux, run `make dev` to build and start the server in the foreground. Stop it with Ctrl+C or `make dev-stop` from another terminal in the same checkout. The development binary and PID/lock files live in the ignored `dev/` directory. This requires `flock` (util-linux), and `dev-stop` sends SIGTERM only to the tracked development binary, not a production server or container. The existing `make stop` remains the production container stop target. If upgrading from an older `make dev` that used `go run`, stop that instance with Ctrl+C first.
+
 ```bash
 gofmt -w server
 go test -race ./...
