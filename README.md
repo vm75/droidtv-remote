@@ -74,13 +74,9 @@ Existing single-TV installations migrate automatically on first startup. Legacy 
 
 ## Managing app launchers
 
-Open the **apps** button in the remote header to manage the shared launcher library.
+Open the **apps** button in the remote header and select a TV. One list shows all shared launchers: enabled apps first in that TV's remote display order, followed by disabled apps alphabetically. Check an app to append it to the enabled list, uncheck it to hide it on this TV, and use the arrows on enabled apps to change their order. **Save TV apps** applies only to the selected TV. Unsaved selections remain in memory while switching TVs, editing shared launchers or returning to the remote; save each TV before reloading or closing the PWA.
 
-- **Add** creates a shared launcher from a display name and Android package ID.
-- **Edit** changes its name, package ID, Material icon class, or uploaded icon.
-- **Delete** removes it from the shared library and every TV.
-- **Reorder** changes common order and per-TV order.
-- **Available on TV** controls which shared launchers appear for each TV.
+**Add** creates a shared launcher (initially disabled on TVs). The pencil opens the existing shared editor for name, package ID or URL, companion options, and icons. Edits apply to every TV; **Delete from all TVs** in the editor requires confirmation and removes the shared launcher from every TV, including unsaved drafts. There is no shared ordering control in the PWA; the legacy API remains compatible.
 
 Uploaded icons may be PNG, JPEG, WebP, or GIF and must be 2 MB or smaller. They are signature-checked and stored with generated names under `data/icons/`.
 

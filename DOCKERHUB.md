@@ -21,7 +21,7 @@
 
 - D-pad, media, volume, power, color keys, keyboard input, and direct app launching
 - Multiple TVs with independent persistent pairing credentials
-- Shared app launchers with uploaded icons and per-TV ordering
+- One consolidated launcher list with uploaded icons, per-TV availability and ordering
 - Automatic connection and reconnection while clients are active, auto-disconnecting after 5 minutes of inactivity
 - Reverse-proxy subdomain and subpath support
 - MCP tools for every REST capability at `/mcp`
@@ -34,6 +34,8 @@ Install [DroidTV Companion](https://github.com/vm75/droidtv-remote/blob/dev/comp
 For Google TV Live, try a launcher target of `droidtv-key://297` (featured app), `droidtv-key://172` (guide), or `droidtv-key://170` (TV). These are firmware-dependent, not guaranteed Live-tab shortcuts. The companion's local inventory can identify Freeplay and exported Google TV Home activities.
 
 Foreground browser volume-key events are forwarded to the selected connected TV when the OS/browser delivers them. Most mobile PWAs cannot intercept physical volume buttons; on-screen volume buttons continue to work everywhere.
+
+Select a TV in **App launchers** to see enabled apps in remote order, followed by disabled apps alphabetically. Check, uncheck and reorder enabled apps, then **Save TV apps** for that TV. Unsaved TV drafts are retained while switching TVs or editing launchers in the same PWA session. Add/edit/delete operations affect the shared library, with deletion confirmed in the editor. The same TV selector targets Admin companion actions.
 
 ### Companion admin and QR code
 

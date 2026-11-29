@@ -40,7 +40,30 @@ createApp({
         const savingAdmin = ref(false);
         const companionBusy = ref(false);
         const configuredTvId = ref('');
-        const configuredAppIds = ref([]);
+        // Only store unsaved changes; clean TVs always use the latest server order.
+        const tvAppDrafts = ref({});
+        const sameAppIds = (a, b) => a.length === b.length && a.every((id, i) => id === b[i]);
+        const savedTvAppIds = (tvId) => {
+            const tv = tvs.value.find(item => item.id === tvId);
+            return tv ? (tv.app_ids || []) : [];
+        };
+        const configuredAppIds = computed({
+            get: () => {
+                const id = configuredTvId.value;
+                return tvAppDrafts.value[id] || savedTvAppIds(id);
+            },
+            set: (ids) => {
+                const id = configuredTvId.value;
+                if (!id) return;
+                const drafts = { ...tvAppDrafts.value };
+                if (sameAppIds(ids, savedTvAppIds(id))) delete drafts[id];
+                else drafts[id] = [...ids];
+                tvAppDrafts.value = drafts;
+            }
+        });
+        const tvAppsDirty = computed(() => !sameAppIds(configuredAppIds.value, savedTvAppIds(configuredTvId.value)));
+        const pendingTvCount = computed(() => Object.keys(tvAppDrafts.value).filter(id =>
+            !sameAppIds(tvAppDrafts.value[id], savedTvAppIds(id))).length);
         const savingTvApps = ref(false);
         const showAppModal = ref(false);
         const editingAppId = ref('');
@@ -155,7 +178,12 @@ createApp({
             if (!configuredTvExists) {
                 configuredTvId.value = selectedTvId.value || (tvs.value[0] ? tvs.value[0].id : '');
             }
-            syncConfiguredApps();
+            const drafts = {};
+            for (const tv of tvs.value) {
+                const draft = tvAppDrafts.value[tv.id];
+                if (draft && !sameAppIds(draft, tv.app_ids || [])) drafts[tv.id] = draft;
+            }
+            tvAppDrafts.value = drafts;
         };
 
         /**
@@ -313,11 +341,6 @@ createApp({
             }
         };
 
-        const syncConfiguredApps = () => {
-            const tv = tvs.value.find(item => item.id === configuredTvId.value);
-            configuredAppIds.value = tv ? [...(tv.app_ids || [])] : [];
-        };
-
         const orderedTvApps = computed(() => {
             const enabledMap = new Map(allApps.value.map(app => [app.id, app]));
             const result = [];
@@ -327,7 +350,7 @@ createApp({
                     enabledMap.delete(id);
                 }
             }
-            for (const app of allApps.value) {
+            for (const app of [...allApps.value].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id))) {
                 if (enabledMap.has(app.id)) {
                     result.push({ app, enabled: false });
                 }
@@ -340,6 +363,13 @@ createApp({
             const data = await response.json();
             if (!response.ok) throw new Error(data.error || 'Failed to load app launchers');
             allApps.value = data.apps || [];
+            const validIds = new Set(allApps.value.map(app => app.id));
+            const drafts = {};
+            for (const id of Object.keys(tvAppDrafts.value)) {
+                const draft = tvAppDrafts.value[id].filter(appId => validIds.has(appId));
+                if (!sameAppIds(draft, savedTvAppIds(id))) drafts[id] = draft;
+            }
+            tvAppDrafts.value = drafts;
         };
 
         const loadAdmin = async () => {
@@ -417,7 +447,6 @@ createApp({
             configuredTvId.value = selectedTvId.value || (tvs.value[0] ? tvs.value[0].id : '');
             try {
                 await Promise.all([loadApps(), refreshTvs(), loadAdmin()]);
-                syncConfiguredApps();
             } catch (error) {
                 showError(error.message || 'Failed to load app launchers');
             }
@@ -429,27 +458,42 @@ createApp({
         };
 
         const selectConfiguredTv = (tvId) => {
+            if (savingTvApps.value || companionBusy.value) return;
             configuredTvId.value = tvId;
-            syncConfiguredApps();
+        };
+
+        const toggleTvApp = (appId, checked) => {
+            if (!configuredTvId.value || savingTvApps.value) return;
+            const ids = configuredAppIds.value.filter(id => id !== appId);
+            if (checked) ids.push(appId);
+            configuredAppIds.value = ids;
         };
 
         const saveTvAppConfiguration = async () => {
-            if (!configuredTvId.value) return;
+            if (!configuredTvId.value || savingTvApps.value || !tvAppsDirty.value) return;
+            const tvId = configuredTvId.value;
+            const ids = [...configuredAppIds.value];
             savingTvApps.value = true;
             try {
                 const response = await fetch(
-                    `api/tvs/${encodeURIComponent(configuredTvId.value)}/apps`,
+                    `api/tvs/${encodeURIComponent(tvId)}/apps`,
                     {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ app_ids: configuredAppIds.value })
+                        body: JSON.stringify({ app_ids: ids })
                     }
                 );
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || 'Failed to save TV apps');
                 const index = tvs.value.findIndex(tv => tv.id === data.tv.id);
                 if (index !== -1) tvs.value[index] = data.tv;
-                if (configuredTvId.value === selectedTvId.value) await checkStatus();
+                const draft = tvAppDrafts.value[tvId];
+                if (draft && sameAppIds(draft, ids)) {
+                    const drafts = { ...tvAppDrafts.value };
+                    delete drafts[tvId];
+                    tvAppDrafts.value = drafts;
+                }
+                if (tvId === selectedTvId.value) await checkStatus();
             } catch (error) {
                 showError(error.message || 'Failed to save TV apps');
             } finally {
@@ -555,7 +599,6 @@ createApp({
                 showAppModal.value = false;
                 resetAppForm();
                 await Promise.all([loadApps(), refreshTvs()]);
-                syncConfiguredApps();
                 if (selectedTvId.value) await checkStatus();
             } catch (error) {
                 showError(error.message || 'Failed to save app launcher');
@@ -564,23 +607,35 @@ createApp({
             }
         };
 
-        const deleteApp = async (app) => {
-            if (!window.confirm(`Delete ${app.name} from every TV?`)) return;
+        const deleteEditingApp = async () => {
+            const app = allApps.value.find(item => item.id === editingAppId.value);
+            if (!app || savingApp.value || !window.confirm(`Delete ${app.name} from every TV?`)) return;
+            savingApp.value = true;
             try {
                 const response = await fetch(`api/apps/${encodeURIComponent(app.id)}`, {
                     method: 'DELETE'
                 });
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || 'Failed to delete app launcher');
+                showAppModal.value = false;
+                resetAppForm();
+                // Remove deleted IDs from every pending TV selection before reloading.
+                const drafts = {};
+                for (const id of Object.keys(tvAppDrafts.value)) {
+                    drafts[id] = tvAppDrafts.value[id].filter(appId => appId !== app.id);
+                }
+                tvAppDrafts.value = drafts;
                 await Promise.all([loadApps(), refreshTvs()]);
-                syncConfiguredApps();
                 if (selectedTvId.value) await checkStatus();
             } catch (error) {
                 showError(error.message || 'Failed to delete app launcher');
+            } finally {
+                savingApp.value = false;
             }
         };
 
         const moveTvAppUp = (appId) => {
+            if (savingTvApps.value) return;
             const index = configuredAppIds.value.indexOf(appId);
             if (index <= 0) return;
             const items = [...configuredAppIds.value];
@@ -591,6 +646,7 @@ createApp({
         };
 
         const moveTvAppDown = (appId) => {
+            if (savingTvApps.value) return;
             const index = configuredAppIds.value.indexOf(appId);
             if (index < 0 || index >= configuredAppIds.value.length - 1) return;
             const items = [...configuredAppIds.value];
@@ -598,42 +654,6 @@ createApp({
             items[index] = items[index + 1];
             items[index + 1] = temp;
             configuredAppIds.value = items;
-        };
-
-        const saveAppOrder = async () => {
-            try {
-                const response = await fetch('api/apps/reorder', {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ app_ids: allApps.value.map(a => a.id) })
-                });
-                const data = await response.json();
-                if (!response.ok) throw new Error(data.error || 'Failed to reorder app launchers');
-                allApps.value = data.apps || [];
-                if (selectedTvId.value) await checkStatus();
-            } catch (error) {
-                showError(error.message || 'Failed to reorder app launchers');
-            }
-        };
-
-        const moveAppUp = async (index) => {
-            if (index <= 0 || index >= allApps.value.length) return;
-            const items = [...allApps.value];
-            const temp = items[index];
-            items[index] = items[index - 1];
-            items[index - 1] = temp;
-            allApps.value = items;
-            await saveAppOrder();
-        };
-
-        const moveAppDown = async (index) => {
-            if (index < 0 || index >= allApps.value.length - 1) return;
-            const items = [...allApps.value];
-            const temp = items[index];
-            items[index] = items[index + 1];
-            items[index + 1] = temp;
-            allApps.value = items;
-            await saveAppOrder();
         };
 
         /**
@@ -1265,6 +1285,9 @@ createApp({
             configuredTvId,
             configuredAppIds,
             orderedTvApps,
+            tvAppsDirty,
+            pendingTvCount,
+            toggleTvApp,
             savingTvApps,
             showAppModal,
             editingAppId,
@@ -1297,12 +1320,9 @@ createApp({
             openEditApp,
             handleAppIconChange,
             saveApp,
-            deleteApp,
+            deleteEditingApp,
             moveTvAppUp,
             moveTvAppDown,
-            moveAppUp,
-            moveAppDown,
-            saveAppOrder,
             handleKeyboardInput,
             handleKeyDown,
             sendSpecialKey,

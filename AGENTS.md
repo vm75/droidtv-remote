@@ -27,6 +27,8 @@ Companion releases use VERSION for versionName and a monotonic semver-derived ve
 
 ## Coding style
 
+The PWA uses one consolidated launcher list. Only per-TV enabled IDs are reorderable; disabled shared launchers are alphabetical. Preserve unsaved per-TV drafts across TV switches and shared edits, prune deleted IDs, and keep legacy shared reorder REST/MCP APIs compatible. The top TV selector also targets companion Admin actions.
+
 Use standard Go formatting and naming. Keep packages small, errors explicit, shared state synchronized, and HTTP response structures stable. Prefer the standard library. Do not introduce an external dependency when the required behavior is small enough to implement clearly in the repository.
 
 In JavaScript, preserve the existing four-space indentation, semicolons, `camelCase`, relative request paths, and compatibility with older installed PWA WebViews. Do not change the client or persisted configuration schema unless a task explicitly requires it.
