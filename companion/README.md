@@ -54,13 +54,84 @@ Release APKs are attached to GitHub Releases as `droidtv-companion.apk`. The bui
 
 ### One-time signing setup (repository maintainer)
 
-Generate a private key outside this repository with JDK keytool; use a strong unique password and keep an encrypted offline backup. The PKCS12 key and store passwords are the same:
+APK signing is free. JDK's `keytool` creates a self-signed certificate and its private key; no purchased certificate, paid developer license or Google Play developer account is needed to sign an APK. Android developer verification and Play Store distribution are separate from signing.
 
-    keytool -genkeypair -keystore companion-release.p12 -storetype PKCS12 -alias droidtv-companion -keyalg RSA -keysize 3072 -validity 10000
-    gh secret set COMPANION_KEYSTORE_BASE64 --repo vm75/droidtv-remote < <(base64 < companion-release.p12 | tr -d '\n')
-    gh secret set COMPANION_KEYSTORE_PASSWORD --repo vm75/droidtv-remote
+#### 1. Prerequisites
 
-Enter the password interactively. Never commit the keystore, password or base64 contents. These secrets must be configured before publishing. Dev builds without secrets skip publishing; stable tag builds fail rather than silently publish an unsigned APK. All release and preview APKs must use the same key; do not regenerate it for future versions. Debug builds use different signatures, so replace the existing debug APK manually once (uninstall if necessary), then use in-app updates. A lost signing key prevents in-place updates.
+Install JDK 17 and the GitHub CLI (`gh`). These commands use Bash or a compatible Unix shell (Linux, macOS or WSL). Authenticate with a GitHub account that can manage Actions secrets for this repository:
+
+```bash
+java -version
+gh auth login
+gh auth status
+```
+
+#### 2. Generate the signing key and certificate
+
+Keep the keystore in a private directory outside your Git checkout. Run this only once; reuse the same keystore for every preview and stable release.
+
+```bash
+umask 077
+mkdir -p "$HOME/.droidtv-signing"
+chmod 700 "$HOME/.droidtv-signing"
+
+keytool -genkeypair \
+  -keystore "$HOME/.droidtv-signing/companion-release.p12" \
+  -storetype PKCS12 \
+  -alias droidtv-companion \
+  -keyalg RSA \
+  -keysize 3072 \
+  -validity 10000
+```
+
+Choose a strong, unique keystore password when prompted. For the certificate identity questions, use your preferred name or project name; a certificate authority is not required. Confirm the details when prompted. PKCS12 uses the same password for the store and key in this workflow. The alias must be `droidtv-companion`.
+
+Inspect the certificate and record its SHA-256 fingerprint (not the private key):
+
+```bash
+keytool -list -v \
+  -keystore "$HOME/.droidtv-signing/companion-release.p12" \
+  -alias droidtv-companion
+```
+
+The `.p12` contains the private key **and** certificate. Keep an encrypted offline backup and store the password separately in a password manager. Never commit the keystore, password or its base64 encoding; base64 is not encryption. Do not regenerate the key for future versions: losing it prevents in-place updates.
+
+#### 3. Configure GitHub Actions secrets
+
+From your terminal (no need to put the key in the checkout):
+
+```bash
+base64 < "$HOME/.droidtv-signing/companion-release.p12" | tr -d '\n' | \
+  gh secret set COMPANION_KEYSTORE_BASE64 --repo vm75/droidtv-remote
+
+gh secret set COMPANION_KEYSTORE_PASSWORD --repo vm75/droidtv-remote
+```
+
+Enter the exact password chosen in step 2 at the second command's prompt. Verify that both secret names exist:
+
+```bash
+gh secret list --repo vm75/droidtv-remote
+```
+
+Alternatively, use [Repository Settings → Secrets and variables → Actions](https://github.com/vm75/droidtv-remote/settings/secrets/actions) to add the same two repository secrets: the single-line base64 encoding of the entire PKCS12 file and its password. Do not paste either value into issues, chats, logs or source files.
+
+#### 4. Publish the first signed APK
+
+Open [Companion and remote checks](https://github.com/vm75/droidtv-remote/actions/workflows/companion-build.yml), select the latest **dev** push run and choose **Re-run all jobs** if it previously skipped signing. Alternatively, push a change covered by the workflow's path filters on dev; after the workflow exists on the default branch, manual dispatch on dev with `publish_preview` enabled is also supported.
+
+Once all jobs pass, open [GitHub Releases](https://github.com/vm75/droidtv-remote/releases) and download `droidtv-companion.apk` from the `companion-vX.Y.Z` prerelease (X.Y.Z is the root VERSION). The publish job builds the release APK, signs it with the secrets and verifies it using Android SDK `apksigner` before uploading it. Dev builds without signing secrets skip publishing; stable tag builds fail rather than publish an unsigned APK. Existing published APKs are not overwritten; bump VERSION before publishing a new APK.
+
+Optional local verification (Android SDK Build Tools 35.0.0 installed, with ANDROID_HOME set):
+
+```bash
+"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs droidtv-companion.apk
+```
+
+Compare the signer certificate SHA-256 digest with the fingerprint from step 2 (ignore colon separators and case).
+
+#### 5. Transition from a debug APK
+
+Uninstall the existing debug companion if its signing key differs, then sideload the first signed release. This one-time uninstall clears the companion's local preferences, including its remembered QR URL; use PWA Admin → Show QR to restore it. Server-side TV pairing and launcher configuration are unaffected. Future releases signed with the same key can be installed directly over the existing app using **Check for updates** (or PWA Admin → Update companion).
 
 ### Update on TV
 
