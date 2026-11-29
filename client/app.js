@@ -398,6 +398,8 @@ createApp({
                     link.remove();
                     setTimeout(() => URL.revokeObjectURL(objectURL), 1000);
                     adminStatus.value = 'Diagnostics downloaded.';
+                } else if (mode === 'update') {
+                    adminStatus.value = 'Update request sent. Choose a release channel and confirm on the TV.';
                 } else {
                     const data = await response.json();
                     adminStatus.value = 'QR code displayed: ' + data.server_url;

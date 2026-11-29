@@ -92,13 +92,21 @@ func (s *Server) handleCompanionRequest(w http.ResponseWriter, r *http.Request) 
 		TVID string `json:"tv_id"`
 		Mode string `json:"mode"`
 	}
-	if err := decodeJSON(r, &in); err != nil || (in.Mode != "qr" && in.Mode != "diagnostics") || in.TVID == "" {
-		apiError(w, 400, "tv_id and mode (qr or diagnostics) are required")
+	if err := decodeJSON(r, &in); err != nil || (in.Mode != "qr" && in.Mode != "diagnostics" && in.Mode != "update") || in.TVID == "" {
+		apiError(w, 400, "tv_id and mode (qr, diagnostics or update) are required")
 		return
 	}
 	id, _, remote := s.remoteFor(in.TVID)
 	if remote == nil || remote.conn == nil {
 		apiError(w, 409, "Connect to the selected TV first")
+		return
+	}
+	if in.Mode == "update" {
+		if err := remote.Launch("droidtv://update"); err != nil {
+			apiError(w, 502, "Could not open companion updater")
+			return
+		}
+		jsonResponse(w, 200, map[string]string{"status": "sent"})
 		return
 	}
 	local, localOK := remote.conn.LocalAddr().(*net.TCPAddr)

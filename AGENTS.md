@@ -10,6 +10,8 @@ The optional `companion/` Android project is built independently of the Go conta
 
 Companion administration is an explicit foreground request. Keep diagnostic callbacks short-lived, token-bound, peer-bound and consented on the TV; never add credentials or account details to the diagnostic report. Admin config edits must preserve unrelated YAML settings. The QR encoder is Android-only; the Go server remains standard-library-only.
 
+Companion releases use VERSION for versionName and a monotonic semver-derived versionCode. Keep the signing key outside Git; release publishing requires persistent signing secrets. Updater must validate the official HTTPS asset, package name, signer and increasing version code before invoking the Android installer. Do not allow a remotely supplied update URL or silent installs.
+
 ## Build, test, and development commands
 
 - `mkdir -p data && cp config.yaml.example data/config.yaml` creates local runtime configuration.

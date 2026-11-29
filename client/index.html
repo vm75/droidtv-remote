@@ -536,6 +536,7 @@
                     <button type="button" @click="requestCompanion('qr')" :disabled="!configuredTvId || companionBusy || savingAdmin" class="py-2 bg-slate-700 text-white rounded-xl disabled:opacity-40">Show QR</button>
                     <button type="button" @click="requestCompanion('diagnostics')" :disabled="!configuredTvId || companionBusy || savingAdmin" class="py-2 bg-blue-600 text-white rounded-xl disabled:opacity-40">Download diagnostics</button>
                 </div>
+                <button type="button" @click="requestCompanion('update')" :disabled="!configuredTvId || companionBusy || savingAdmin" class="w-full mt-2 py-2 bg-slate-700 text-white rounded-xl disabled:opacity-40">Update companion</button>
                 <p class="text-xs text-gray-400 mt-3">Connect to the TV first, then approve the request on its companion screen.</p>
                 <p v-if="adminStatus" role="status" class="text-sm text-gray-200 mt-3">{{ adminStatus }}</p>
             </section>

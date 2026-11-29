@@ -98,6 +98,12 @@ At the bottom of **App launchers → Admin**, optionally save a reverse-proxy ba
 
 Diagnostics are downloaded as JSON (device model/Android version, companion and launcher versions, visible launchable packages, exported Google TV Home activities, required permissions, and best-effort manifest intent filters). No certificates, pairing codes, tokens, or account details are included. Reports are transient and use a one-time token bound to the selected TV's IP. The TV must reach the server directly over trusted LAN HTTP; the reverse-proxy URL is only for the QR code. No additional port or service. The Admin section uses the same access controls as the rest of the PWA; do not expose it publicly without authentication. A bridged Docker network may not provide a reachable callback IP; use host networking. Reverse proxies must allow a request of up to 55 seconds.
 
+### Companion releases and updates
+
+Signed `droidtv-companion.apk` files are attached to [GitHub Releases](https://github.com/vm75/droidtv-remote/releases). On the TV select **Check for updates**, or in the PWA use **App launchers → Admin → Update companion**. Choose stable releases or include dev previews. The companion checks the official public GitHub release feed, downloads only the project's APK over HTTPS, verifies the installed package name, signing certificate and increasing version code, then opens Android's installer for confirmation. Android may require enabling **Install unknown apps** for DroidTV Companion on the first update. No silent installs or background service.
+
+The existing debug APK must be replaced manually with the first signed release (uninstall the debug version if its signing certificate differs). Future updates require the same release signing key. See the [companion release instructions](https://github.com/vm75/droidtv-remote/blob/dev/companion/README.md) for the one-time signing secrets and publishing a dev preview. Debug CI artifacts remain available for testing but are not published as production releases.
+
 ## Runtime data and configuration
 
 The mounted `data/` directory remains fully compatible:

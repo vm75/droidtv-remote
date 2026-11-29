@@ -27,6 +27,8 @@ public final class CompanionActivity extends Activity {
     private TextView address;
     private ImageView qr;
     private int generation;
+    private android.widget.Button updateButton;
+    private CompanionUpdater updater;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -42,7 +44,7 @@ public final class CompanionActivity extends Activity {
         TextView title = text("droidtv-remote", 28, Color.WHITE);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         layout.addView(title);
-        layout.addView(text("DroidTV Companion", 18, 0xffb5c5d8));
+        layout.addView(text("DroidTV Companion " + CompanionUpdater.installedVersion(this), 18, 0xffb5c5d8));
         qr = new ImageView(this);
         qr.setScaleType(ImageView.ScaleType.FIT_CENTER);
         LinearLayout.LayoutParams qrParams = new LinearLayout.LayoutParams(dp(184), dp(184));
@@ -52,6 +54,11 @@ public final class CompanionActivity extends Activity {
         layout.addView(address);
         status = text("", 15, 0xffb5c5d8);
         layout.addView(status);
+        updateButton = new android.widget.Button(this);
+        updateButton.setText("Check for updates");
+        updateButton.setOnClickListener(v -> showUpdateOptions());
+        layout.addView(updateButton);
+        updater = new CompanionUpdater(this, updateButton, status);
         setContentView(layout);
         showSaved();
         receive(getIntent());
@@ -61,6 +68,15 @@ public final class CompanionActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         receive(intent);
+    }
+
+    private void showUpdateOptions() {
+        if (updater.isBusy()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("Companion updates")
+                .setItems(new String[]{"Stable releases", "Include dev previews"}, (dialog, choice) -> updater.check(choice == 1))
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private int dp(int value) {
@@ -110,6 +126,10 @@ public final class CompanionActivity extends Activity {
     private void receive(Intent incoming) {
         if (!Intent.ACTION_VIEW.equals(incoming.getAction())) return;
         Uri uri = incoming.getData();
+        if (uri != null && "droidtv".equals(uri.getScheme()) && "update".equals(uri.getHost()) && uri.getQuery() == null) {
+            showUpdateOptions();
+            return;
+        }
         try {
             if (uri == null || !"droidtv".equals(uri.getScheme()) || !"connect".equals(uri.getHost())) throw new IllegalArgumentException();
             String callback = uri.getQueryParameter("callback");

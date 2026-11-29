@@ -3,10 +3,16 @@ name: Companion and remote checks
 on:
   push:
     branches: [dev, main]
+    tags: ['v*.*.*']
     paths: ['companion/**', 'server/**', 'client/**', 'tests/**', 'VERSION', '.github/workflows/companion-build.yml']
   pull_request:
     paths: ['companion/**', 'server/**', 'client/**', 'tests/**', 'VERSION', '.github/workflows/companion-build.yml']
   workflow_dispatch:
+    inputs:
+      publish_preview:
+        description: Publish a signed companion preview from dev
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -46,3 +52,65 @@ jobs:
           name: droidtv-companion-debug
           path: companion/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  publish-apk:
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish_preview && github.ref == 'refs/heads/dev')
+    needs: [remote, companion]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - name: Build unsigned release
+        run: gradle --no-daemon -p companion :app:assembleRelease :app:lintRelease
+      - name: Sign APK with persistent release key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.COMPANION_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.COMPANION_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Configure COMPANION_KEYSTORE_BASE64 and COMPANION_KEYSTORE_PASSWORD before publishing. See companion/README.md."
+            exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/companion-release.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?}}"
+          "$sdk/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-type PKCS12 \
+            --ks-key-alias droidtv-companion --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
+            --out droidtv-companion.apk companion/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$sdk/build-tools/35.0.0/apksigner" verify --verbose droidtv-companion.apk
+      - name: Attach APK to GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(tr -d '\r\n' < VERSION)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+            [ "$tag" = "v$version" ] || { echo "::error::Tag must match VERSION"; exit 1; }
+            flags=(--verify-tag --title "v$version" --notes "DroidTV Remote $version")
+          else
+            tag="companion-v$version"
+            flags=(--target "$GITHUB_SHA" --prerelease --latest=false --title "Companion preview $version" --notes "Signed dev companion APK; intended for testing.")
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # Never silently replace a published signed APK.
+            gh release upload "$tag" droidtv-companion.apk
+          else
+            gh release create "$tag" droidtv-companion.apk "${flags[@]}"
+          fi

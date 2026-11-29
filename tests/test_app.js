@@ -199,6 +199,8 @@ mountedCallbacks[0]();
     assert.match(exposed.adminStatus.value, /Saved/);
     await exposed.requestCompanion('qr');
     assert.match(exposed.adminStatus.value, /QR code displayed/);
+    await exposed.requestCompanion('update');
+    assert.match(exposed.adminStatus.value, /Update request sent/);
     assert.equal(exposed.currentView.value, 'apps');
     assert.equal(exposed.allApps.value.length, 2);
     assert.equal(exposed.configuredTvId.value, 'living');
