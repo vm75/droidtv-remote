@@ -105,6 +105,10 @@ Connect an MCP client to `http://<server-ip>:7503/mcp`. The server exposes 16 to
 
 PWA entry files receive the released `VERSION` at serve time and are sent with no-cache headers. The API, PWA, and MCP endpoint accept retained reverse-proxy subpaths. Example nginx configurations are included for a subdomain and subfolder deployment.
 
+### Experimental IME overlay diagnostics
+
+Set `DROIDTV_IME_DEBUG=1` in the server environment to enable metadata-only IME protocol logs (off by default). Use the source checkout's `scripts/monitor-ime.sh` on a separate authorized ADB host to correlate actual remote IME visibility using UTC timestamps. No ADB dependency in the container, automatic Back command, or companion permission changes. See the [README experiment instructions](https://github.com/vm75/droidtv-remote#experimental-ime-overlay-diagnostics).
+
 ## Links
 
 - [GitHub repository](https://github.com/vm75/droidtv-remote)

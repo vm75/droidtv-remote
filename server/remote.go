@@ -52,6 +52,7 @@ type Remote struct {
 	closed       chan struct{}
 	once         sync.Once
 	onEvent      remoteEvent
+	imeDebug     bool
 }
 
 func ensureCertificate(certPath, keyPath string) (tls.Certificate, bool, error) {
@@ -135,7 +136,7 @@ func connectRemoteWithFeatures(ctx context.Context, host string, port int, cert 
 		}
 		return nil, fmt.Errorf("%w: %v", errPairingRequired, err)
 	}
-	r := &Remote{host: host, cert: cert, conn: conn, reader: bufio.NewReader(conn), done: make(chan error, 1), closed: make(chan struct{}), onEvent: onEvent}
+	r := &Remote{host: host, cert: cert, conn: conn, reader: bufio.NewReader(conn), done: make(chan error, 1), closed: make(chan struct{}), onEvent: onEvent, imeDebug: features == activeFeatures && os.Getenv("DROIDTV_IME_DEBUG") == "1"}
 	started := make(chan struct{}, 1)
 	go r.readLoop(started, features)
 	select {
@@ -221,6 +222,7 @@ func (r *Remote) readLoop(started chan<- struct{}, features uint64) {
 			continue
 		}
 		for _, top := range fields {
+			r.traceIncomingIME(top)
 			switch top.number {
 			case 1:
 				supported, ok := nestedVarint(top.bytes, 1)
@@ -269,6 +271,7 @@ func (r *Remote) readLoop(started chan<- struct{}, features uint64) {
 					r.fieldCounter = int(f.value)
 				}
 				r.stateMu.Unlock()
+				r.traceIMEState("batch_state_updated")
 			case 22:
 				inner, _ := parseWire(top.bytes)
 				if f, ok := firstField(inner, 2); ok {
@@ -277,6 +280,7 @@ func (r *Remote) readLoop(started chan<- struct{}, features uint64) {
 							r.onEvent("ime_show", info)
 						}
 						counter, _ := info["counter"].(int)
+						r.traceIME("tx field=21 action=show_reply ime_counter=%d field_counter=%d", counter, counter)
 						if !r.sendFromLoop(imeBatchMessage(counter, counter, "", false)) {
 							return
 						}
@@ -320,6 +324,7 @@ func (r *Remote) SendText(text string) error {
 	r.stateMu.RLock()
 	a, b := r.imeCounter, r.fieldCounter
 	r.stateMu.RUnlock()
+	r.traceIME("tx field=21 action=text ime_counter=%d field_counter=%d", a, b)
 	return r.send(imeBatchMessage(a, b, text, true))
 }
 
@@ -331,6 +336,9 @@ func (r *Remote) SendKey(name string) error {
 	var key []byte
 	key = pbVarint(key, 1, uint64(code))
 	key = pbVarint(key, 2, 3)
+	if code == 4 {
+		r.traceIME("tx field=10 action=back")
+	}
 	return r.send(pbBytes(nil, 10, key))
 }
 

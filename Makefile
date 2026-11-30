@@ -49,7 +49,8 @@ dev-container:
 	podman compose -f compose-dev.yml up --build
 
 test:
-	bash -n companion/setup-signing.sh
+	bash -n companion/setup-signing.sh scripts/monitor-ime.sh tests/test_ime_monitor.sh
+	bash tests/test_ime_monitor.sh
 	test -z "$$(gofmt -l server)"
 	$(GO) test -race ./...
 	$(GO) vet ./...

@@ -42,6 +42,8 @@ Always update `README.md`, `DOCKERHUB.md`, `AGENTS.md`, and other relevant docum
 
 ## Testing guidelines
 
+Experimental IME tracing is opt-in via `DROIDTV_IME_DEBUG=1`; log only protocol field numbers, counters and attempted Back/edit actions, never input text, labels or payloads. The external ADB monitor is read-only, reports unknown separately from hidden, and must remain independent of the server/container and companion app. Do not automatically dismiss the overlay or change IME behavior in detection-only experiments.
+
 Run `make test`, build the binary, and start the server. Automated tests must preserve REST status codes and JSON shapes, migration behavior, atomic persistence, certificate reuse, icon validation, TV-scoped long polling, reverse-proxy subpaths, version substitution, and MCP tool parity.
 
 When TVs are available, manually verify concurrent multi-TV pairing and switching, automatic connection, reconnect after TV restart, key commands, text focus and entry, app launch, forgetting/re-pairing, and retained-subpath deployment. Call out any TV-specific behavior that could not be tested.

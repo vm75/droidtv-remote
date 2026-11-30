@@ -184,6 +184,43 @@ The MCP endpoint follows the same prefix handling, so both `/mcp` and a retained
 
 ## Development and verification
 
+### Experimental IME overlay diagnostics
+
+The Android TV Remote Service may show a bottom-screen virtual keyboard prompt
+even when the PWA already has input focus. To investigate without changing
+keyboard behavior, start the local server with opt-in protocol tracing:
+
+```sh
+DROIDTV_IME_DEBUG=1 make dev
+```
+
+On a host with Android platform tools and an already authorized ADB connection to
+the same TV, run in a second terminal:
+
+```sh
+adb devices
+bash scripts/monitor-ime.sh <adb-serial>
+```
+
+Omit the serial only if ADB has a single connected device. Pass `--once` before
+the serial for a single sample. The monitor requires Bash, awk and GNU coreutils
+(timeout and date). It reads `dumpsys input_method` approximately once per second
+and reports visible, hidden or unknown. It never sends a key or dumps entered
+text. No ADB installation is needed in the server container.
+
+Compare the UTC timestamps of `IME_DEBUG` and `IME_OVERLAY` while opening a
+non-sensitive input field, typing, and manually pressing Back. Repeat after
+reboot and in subsequent sessions. The server logs message numbers, IME counters
+(before and after batch updates), attempted outgoing edits and Back commands,
+without text, labels or raw payloads. Outgoing trace lines indicate attempts, not
+TV acknowledgement. An IME protocol event is not itself proof of overlay
+visibility; the ADB monitor is independent ground truth on supported TVs.
+Missing or ambiguous state and ADB failures are reported as unknown, not hidden.
+The experiment does not fix counter handling, auto-dismiss the overlay, change
+the PWA or add companion permissions. Disable tracing by unsetting
+`DROIDTV_IME_DEBUG` and restarting the server.
+
+
 On Linux, run `make dev` to build and start the server in the foreground. Stop it with Ctrl+C or `make dev-stop` from another terminal in the same checkout. The development binary and PID/lock files live in the ignored `dev/` directory. This requires `flock` (util-linux), and `dev-stop` sends SIGTERM only to the tracked development binary, not a production server or container. The existing `make stop` remains the production container stop target. If upgrading from an older `make dev` that used `go run`, stop that instance with Ctrl+C first.
 
 ```bash
