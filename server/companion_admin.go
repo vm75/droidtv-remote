@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -131,24 +133,83 @@ func (s *Server) handleCompanionRequest(w http.ResponseWriter, r *http.Request) 
 		jsonResponse(w, 200, map[string]string{"status": "sent"})
 		return
 	}
-	peer, peerOK := remote.conn.RemoteAddr().(*net.TCPAddr)
 	lan, display, err := s.companionURLs(remote.conn.LocalAddr())
-	if !peerOK || err != nil {
+	if err != nil {
 		apiError(w, 409, "A directly reachable private LAN address and valid server URL are required for companion callbacks")
 		return
 	}
-	var secret [32]byte
-	if _, err := rand.Read(secret[:]); err != nil {
-		apiError(w, 500, "Could not create request token")
+	release := s.beginClientSession(id)
+	defer release()
+	report, status, err := s.requestCompanion(r.Context(), remote, in.Mode, lan, display)
+	if err != nil {
+		if r.Context().Err() == nil {
+			apiError(w, status, err.Error())
+		}
 		return
 	}
+	if in.Mode == "diagnostics" {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", "attachment; filename=droidtv-diagnostics.json")
+		_, _ = w.Write(report)
+	} else {
+		jsonResponse(w, 200, map[string]string{"server_url": display})
+	}
+}
+
+// Claim at most one automatic attempt per TV and URL pair during a server run.
+// Even a failed app-link can drop the Remote v2 connection on some TVs.
+func (st *TVState) claimCompanionSync(remote *Remote, lan, display string) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	key := lan + "\n" + display
+	if st.remote != remote || st.syncInFlight || st.companionSyncKey == key {
+		return false
+	}
+	st.companionSyncKey = key
+	st.syncInFlight = true
+	return true
+}
+
+func (s *Server) syncCompanionSettings(ctx context.Context, id string, st *TVState, remote *Remote) {
+	if remote == nil || remote.conn == nil || ctx.Err() != nil {
+		return
+	}
+	lan, display, err := s.companionURLs(remote.conn.LocalAddr())
+	if err != nil || !st.claimCompanionSync(remote, lan, display) {
+		return
+	}
+	defer func() {
+		st.mu.Lock()
+		st.syncInFlight = false
+		st.mu.Unlock()
+	}()
+	if _, _, err := s.requestCompanion(ctx, remote, "qr", lan, display); err != nil {
+		log.Printf("companion settings %s: %v", id, err)
+		return
+	}
+	log.Printf("companion settings %s synchronized", id)
+}
+
+// Both explicit administration and automatic QR settings use the same
+// short-lived, peer-bound signed request and callback.
+func (s *Server) requestCompanion(ctx context.Context, remote *Remote, mode, lan, display string) (json.RawMessage, int, error) {
+	peer, ok := remote.conn.RemoteAddr().(*net.TCPAddr)
+	if !ok {
+		return nil, 409, errors.New("A directly reachable private LAN address and valid server URL are required for companion callbacks")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, 408, err
+	}
+	var secret [32]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		return nil, 500, errors.New("Could not create request token")
+	}
 	token := hex.EncodeToString(secret[:])
-	pending := &companionRequest{peer: peer.IP, mode: in.Mode, cert: remote.cert, result: make(chan json.RawMessage, 1)}
+	pending := &companionRequest{peer: peer.IP, mode: mode, cert: remote.cert, result: make(chan json.RawMessage, 1)}
 	s.companionMu.Lock()
 	if len(s.companionRequests) >= 16 {
 		s.companionMu.Unlock()
-		apiError(w, 429, "Too many companion requests")
-		return
+		return nil, 429, errors.New("Too many companion requests")
 	}
 	if s.companionRequests == nil {
 		s.companionRequests = make(map[string]*companionRequest)
@@ -160,31 +221,22 @@ func (s *Server) handleCompanionRequest(w http.ResponseWriter, r *http.Request) 
 		delete(s.companionRequests, token)
 		s.companionMu.Unlock()
 	}()
-	release := s.beginClientSession(id)
-	defer release()
 	callback := lan + "api/companion/report"
-	key, signature, err := signCompanion(remote.cert, "request", in.Mode, token, callback, display)
+	key, signature, err := signCompanion(remote.cert, "request", mode, token, callback, display)
 	if err != nil {
-		apiError(w, 500, "Could not authenticate companion request")
-		return
+		return nil, 500, errors.New("Could not authenticate companion request")
 	}
-	query := url.Values{"callback": {callback}, "server": {display}, "token": {token}, "mode": {in.Mode}, "key": {key}, "signature": {signature}}
+	query := url.Values{"callback": {callback}, "server": {display}, "token": {token}, "mode": {mode}, "key": {key}, "signature": {signature}}
 	if err := remote.Launch("droidtv://connect?" + query.Encode()); err != nil {
-		apiError(w, 502, "Could not send companion request")
-		return
+		return nil, 502, errors.New("Could not send companion request")
 	}
 	select {
 	case report := <-pending.result:
-		if in.Mode == "diagnostics" {
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Content-Disposition", "attachment; filename=droidtv-diagnostics.json")
-			_, _ = w.Write(report)
-		} else {
-			jsonResponse(w, 200, map[string]string{"server_url": display})
-		}
+		return report, 200, nil
 	case <-time.After(55 * time.Second):
-		apiError(w, 504, "No companion response. Install the latest APK, check LAN access, and approve first-time trust if prompted")
-	case <-r.Context().Done():
+		return nil, 504, errors.New("No companion response. Install the latest APK, check LAN access, and approve first-time trust if prompted")
+	case <-ctx.Done():
+		return nil, 408, ctx.Err()
 	}
 }
 

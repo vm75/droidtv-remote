@@ -103,7 +103,7 @@ public final class CompanionActivity extends Activity {
         if (saved.isEmpty()) {
             qr.setVisibility(android.view.View.GONE);
             address.setText("");
-            status.setText("Waiting for server settings • Download diagnostics from the remote once.");
+            status.setText("Waiting for server settings • Connect from the remote, or download diagnostics from Admin.");
         } else {
             display(saved, "Scan to open the remote • Last confirmed server");
         }
@@ -159,7 +159,7 @@ public final class CompanionActivity extends Activity {
             }
             String message = "Server: " + server + "\nLAN destination: " + URI.create(callback).getAuthority()
                     + "\n\nTrust this server to request app and device diagnostics without further TV prompts?"
-                    + "\nOnly approve if you initiated the request from your remote.";
+                    + "\nOnly approve if you connected or initiated the request from your remote.";
             trustDialog = new AlertDialog.Builder(this)
                     .setTitle("Trust DroidTV server")
                     .setMessage(message)

@@ -165,3 +165,29 @@ func TestCompanionURLAfterOfflineConfigChange(t *testing.T) {
 		t.Fatalf("LAN fallback: %q %q %v", lan, display, err)
 	}
 }
+
+// An unsuccessful automatic attempt must not be repeated by a reconnect;
+// a changed URL or a different TV can get its own attempt.
+func TestClaimCompanionSync(t *testing.T) {
+	remote := &Remote{}
+	st := &TVState{remote: remote}
+	lan := "http://192.168.1.20:7503/"
+	if !st.claimCompanionSync(remote, lan, lan) {
+		t.Fatal("first connection did not claim settings sync")
+	}
+	if st.claimCompanionSync(remote, lan, "https://example.org/") {
+		t.Fatal("allowed overlapping settings sync")
+	}
+	st.syncInFlight = false
+	st.remote = &Remote{}
+	if st.claimCompanionSync(remote, lan, lan) || st.claimCompanionSync(st.remote, lan, lan) {
+		t.Fatal("stale or repeated connection claimed settings sync")
+	}
+	if !st.claimCompanionSync(st.remote, lan, "https://example.org/") {
+		t.Fatal("changed URL did not claim settings sync")
+	}
+	other := &TVState{remote: remote}
+	if !other.claimCompanionSync(remote, lan, lan) {
+		t.Fatal("another TV could not claim its own settings sync")
+	}
+}

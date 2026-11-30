@@ -40,6 +40,8 @@ type TVState struct {
 	pairCode           chan string
 	lastClientActivity time.Time
 	activeClients      int
+	companionSyncKey   string
+	syncInFlight       bool
 }
 
 type Event struct {
@@ -344,6 +346,7 @@ func (s *Server) startConnection(id string) string {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.remote != nil {
+		go s.syncCompanionSettings(context.Background(), id, st, st.remote)
 		return "connected"
 	}
 	if st.running || st.connecting || st.pairing {
@@ -381,6 +384,7 @@ func (s *Server) initialConnect(ctx context.Context, id string, st *TVState) {
 		st.mu.Unlock()
 		return
 	}
+	go s.syncCompanionSettings(ctx, id, st, remote)
 	s.monitor(ctx, id, st, remote)
 }
 
