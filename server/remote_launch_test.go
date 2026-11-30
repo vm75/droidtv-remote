@@ -65,6 +65,11 @@ func TestRejectedAppLaunchKeepsControlConnection(t *testing.T) {
 			if err := primary.(*tls.Conn).Handshake(); err != nil {
 				return err
 			}
+			controlReader := bufio.NewReader(primary)
+			native, err := readFrame(controlReader, 4096)
+			if err != nil || string(native) != string(pbBytes(nil, 90, pbString(nil, 1, "netflix://"))) {
+				return fmt.Errorf("native Netflix link not sent on primary: %x, %v", native, err)
+			}
 			launch, err := listener.Accept()
 			if err != nil {
 				return err
@@ -97,7 +102,7 @@ func TestRejectedAppLaunchKeepsControlConnection(t *testing.T) {
 				return err
 			}
 			_ = launch.Close()
-			key, err := readFrame(bufio.NewReader(primary), 4096)
+			key, err := readFrame(controlReader, 4096)
 			want := pbBytes(nil, 10, pbVarint(pbVarint(nil, 1, 3), 2, 3))
 			if err != nil || string(key) != string(want) {
 				return fmt.Errorf("control connection did not receive HOME: %x, %v", key, err)
@@ -113,6 +118,9 @@ func TestRejectedAppLaunchKeepsControlConnection(t *testing.T) {
 	_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
 	remote := &Remote{conn: conn, cert: cert, done: make(chan error, 1), closed: make(chan struct{})}
 	defer remote.Close()
+	if err := remote.Launch("netflix://"); err != nil {
+		t.Fatalf("native Netflix launch: %v", err)
+	}
 	if err := remote.Launch("missing://"); err == nil || !strings.Contains(err.Error(), "error 7") {
 		t.Fatalf("expected launch rejection, got %v", err)
 	}
