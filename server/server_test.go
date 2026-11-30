@@ -35,14 +35,14 @@ func testServer(t *testing.T) *Server {
 	s.eventTimeout = 20 * time.Millisecond
 	s.inactivityTimeout = 20 * time.Millisecond
 	t.Cleanup(func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		for _, st := range s.states {
-			st.mu.Lock()
-			if st.cancel != nil {
-				st.cancel()
-			}
-			st.mu.Unlock()
+		s.mu.RLock()
+		ids := make([]string, 0, len(s.states))
+		for id := range s.states {
+			ids = append(ids, id)
+		}
+		s.mu.RUnlock()
+		for _, id := range ids {
+			s.disconnect(id)
 		}
 	})
 	return s

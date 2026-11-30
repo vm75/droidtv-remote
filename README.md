@@ -74,15 +74,31 @@ Existing single-TV installations migrate automatically on first startup. Legacy 
 
 ## Managing app launchers
 
-Open the **apps** button in the remote header to manage the shared launcher library.
+Open the **apps** button in the remote header and select a TV. One list shows all shared launchers: enabled apps first in that TV's remote display order, followed by disabled apps alphabetically. Check an app to append it to the enabled list, uncheck it to hide it on this TV, and use the arrows on enabled apps to change their order. **Save TV apps** applies only to the selected TV. Unsaved selections remain in memory while switching TVs, editing shared launchers or returning to the remote; save each TV before reloading or closing the PWA.
 
-- **Add** creates a shared launcher from a display name and Android package ID.
-- **Edit** changes its name, package ID, Material icon class, or uploaded icon.
-- **Delete** removes it from the shared library and every TV.
-- **Reorder** changes common order and per-TV order.
-- **Available on TV** controls which shared launchers appear for each TV.
+**Add** creates a shared launcher (initially disabled on TVs). The pencil opens the existing shared editor for name, package ID or URL, companion options, and icons. Edits apply to every TV; **Delete from all TVs** in the editor requires confirmation and removes the shared launcher from every TV, including unsaved drafts. There is no shared ordering control in the PWA; the legacy API remains compatible.
 
 Uploaded icons may be PNG, JPEG, WebP, or GIF and must be 2 MB or smaller. They are signature-checked and stored with generated names under `data/icons/`.
+
+## Optional Android TV companion
+
+Install [DroidTV Companion](companion/README.md) on TVs where package launches fail. It handles exact installed package names (including sideloaded apps) and opens an install page when a launchable app is unavailable. Use **Use DroidTV Companion** in the PWA launcher editor and optionally provide an HTTPS or Play Store details URL; leave blank for Google Play, or use `none` to disable the fallback. Existing deep links and data files remain compatible. Enable companion launchers only on TVs with the APK installed.
+
+For Google TV Live, use the following raw launcher target in **Package ID / URL**, with **Use DroidTV Companion** unchecked (the URI already selects the companion): `droidtv://launch?id=com.google.android.apps.tv.launcherx&data=https%3A%2F%2Ftv.google.com%2Fdestination%2Flive&install=none`. It sends an HTTP(S) ACTION_VIEW intent restricted to Google TV Home, avoiding browser/downloader interception. The destination was verified via ADB on Chromecast; install the updated companion to use it. Other firmware may differ. Legacy `droidtv-key://297`, `droidtv-key://172`, and `droidtv-key://170` remain available but are firmware-dependent.
+
+Foreground browser volume-key events are forwarded to the selected connected TV when the OS/browser delivers them. Most mobile PWAs cannot intercept physical volume buttons; on-screen volume buttons continue to work everywhere.
+
+### Companion admin and QR code
+
+At the bottom of **App launchers → Admin**, optionally save a reverse-proxy base URL (including its trailing subpath). The server persists it as `public_url` in `data/config.yaml`; blank uses the private LAN address of the paired TV connection and effective HTTP port. The server persists changes even if TVs are off. When the remote connects to a TV, the server sends a signed QR-only settings request once per TV and URL pair during a server run. It also checks for changed settings when a remote connects to an already connected TV. This can open the companion on the TV; approve trust once, then requests signed by the same pairing key do not prompt. The companion saves the URL after a successful callback and displays its QR code whenever opened, even offline. Automatic reconnects do not send settings intents because repeated app-links previously caused EOF disconnects. If an automatic attempt fails (including TVs without the optional companion), the remote remains usable; select the connected TV and choose **Download diagnostics** to retry manually. Saving settings does not wake TVs. Re-pairing or changing servers requires a new approval.
+
+Diagnostics are downloaded as JSON (device model/Android version, companion and launcher versions, visible launchable packages, exported Google TV Home activities, required permissions, and best-effort manifest intent filters). No certificates, pairing codes, tokens, or account details are included. Reports are transient and use a one-time token bound to the selected TV's IP. Requests are signed with the server's existing per-TV RSA pairing key; the companion pins the public key after first approval and verifies a live signed challenge before collecting diagnostics. The TV must reach the server directly over trusted LAN HTTP; the reverse-proxy URL is only for the QR code. No discovery, polling, additional port, or companion background service or listener. The Admin section uses the same access controls as the rest of the PWA; do not expose it publicly without authentication. A bridged Docker network may not provide a reachable callback IP; use host networking. Reverse proxies must allow a request of up to 55 seconds.
+
+### Companion releases and updates
+
+Signed `droidtv-companion.apk` files are attached to [GitHub Releases](https://github.com/vm75/droidtv-remote/releases). On the TV select **Check for updates**, in the companion. Choose stable releases or include dev previews. The companion checks the official public GitHub release feed, downloads only the project's APK over HTTPS, verifies the installed package name, signing certificate and increasing version code, then opens Android's installer for confirmation. Android may require enabling **Install unknown apps** for DroidTV Companion on the first update. No silent installs or background service.
+
+The existing debug APK must be replaced manually with the first signed release (uninstall the debug version if its signing certificate differs). Future updates require the same release signing key. See the [step-by-step signing setup](https://github.com/vm75/droidtv-remote/blob/dev/companion/README.md#one-time-signing-setup-repository-maintainer) for free self-signed certificate creation, GitHub Actions secrets and first installation. No paid developer license is needed for APK signing. On Arch Linux or Debian, run `./companion/setup-signing.sh --upload-secrets` from the source checkout to install signing prerequisites, create or reuse the signing key and configure Actions secrets. Dev pushes publish a signed preview per VERSION after those secrets are configured. Every successful dev build with signing secrets also uploads a `droidtv-companion-signed` Actions artifact, even when VERSION is unchanged; download this ZIP from the latest successful workflow for manual testing. The published release asset is not replaced, and in-app updates require an increased version. Debug CI artifacts remain available for testing but are not published as production releases.
 
 ## Runtime data and configuration
 
@@ -163,6 +179,8 @@ The API and PWA continue to use relative URLs and work at a dedicated subdomain 
 The MCP endpoint follows the same prefix handling, so both `/mcp` and a retained path such as `/remote/mcp` reach the same handler.
 
 ## Development and verification
+
+On Linux, run `make dev` to build and start the server in the foreground. Stop it with Ctrl+C or `make dev-stop` from another terminal in the same checkout. The development binary and PID/lock files live in the ignored `dev/` directory. This requires `flock` (util-linux), and `dev-stop` sends SIGTERM only to the tracked development binary, not a production server or container. The existing `make stop` remains the production container stop target. If upgrading from an older `make dev` that used `go run`, stop that instance with Ctrl+C first.
 
 ```bash
 gofmt -w server

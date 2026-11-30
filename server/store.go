@@ -13,6 +13,7 @@ import (
 
 type Config struct {
 	ServerPort int
+	PublicURL  string
 	TVIP       string
 	TVName     string
 	LegacyApps []App
@@ -127,6 +128,8 @@ func loadConfig(path string) Config {
 			if n, e := strconv.Atoi(v); e == nil {
 				cfg.ServerPort = n
 			}
+		case "public_url":
+			cfg.PublicURL = v
 		case "tv_ip":
 			cfg.TVIP = v
 		case "tv_name":

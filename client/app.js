@@ -35,13 +35,42 @@ createApp({
         const autoEnter = ref(true);
         const currentView = ref('remote');
         const allApps = ref([]);
+        const adminURL = ref('');
+        const adminStatus = ref('');
+        const savingAdmin = ref(false);
+        const companionBusy = ref(false);
         const configuredTvId = ref('');
-        const configuredAppIds = ref([]);
+        // Only store unsaved changes; clean TVs always use the latest server order.
+        const tvAppDrafts = ref({});
+        const sameAppIds = (a, b) => a.length === b.length && a.every((id, i) => id === b[i]);
+        const savedTvAppIds = (tvId) => {
+            const tv = tvs.value.find(item => item.id === tvId);
+            return tv ? (tv.app_ids || []) : [];
+        };
+        const configuredAppIds = computed({
+            get: () => {
+                const id = configuredTvId.value;
+                return tvAppDrafts.value[id] || savedTvAppIds(id);
+            },
+            set: (ids) => {
+                const id = configuredTvId.value;
+                if (!id) return;
+                const drafts = { ...tvAppDrafts.value };
+                if (sameAppIds(ids, savedTvAppIds(id))) delete drafts[id];
+                else drafts[id] = [...ids];
+                tvAppDrafts.value = drafts;
+            }
+        });
+        const tvAppsDirty = computed(() => !sameAppIds(configuredAppIds.value, savedTvAppIds(configuredTvId.value)));
+        const pendingTvCount = computed(() => Object.keys(tvAppDrafts.value).filter(id =>
+            !sameAppIds(tvAppDrafts.value[id], savedTvAppIds(id))).length);
         const savingTvApps = ref(false);
         const showAppModal = ref(false);
         const editingAppId = ref('');
         const appFormName = ref('');
         const appFormPackageId = ref('');
+        const appFormCompanion = ref(false);
+        const appFormInstallURL = ref('');
         const appFormIconClass = ref('');
         const appIconFile = ref(null);
         const editingAppHasUploadedIcon = ref(false);
@@ -149,7 +178,12 @@ createApp({
             if (!configuredTvExists) {
                 configuredTvId.value = selectedTvId.value || (tvs.value[0] ? tvs.value[0].id : '');
             }
-            syncConfiguredApps();
+            const drafts = {};
+            for (const tv of tvs.value) {
+                const draft = tvAppDrafts.value[tv.id];
+                if (draft && !sameAppIds(draft, tv.app_ids || [])) drafts[tv.id] = draft;
+            }
+            tvAppDrafts.value = drafts;
         };
 
         /**
@@ -307,11 +341,6 @@ createApp({
             }
         };
 
-        const syncConfiguredApps = () => {
-            const tv = tvs.value.find(item => item.id === configuredTvId.value);
-            configuredAppIds.value = tv ? [...(tv.app_ids || [])] : [];
-        };
-
         const orderedTvApps = computed(() => {
             const enabledMap = new Map(allApps.value.map(app => [app.id, app]));
             const result = [];
@@ -321,7 +350,7 @@ createApp({
                     enabledMap.delete(id);
                 }
             }
-            for (const app of allApps.value) {
+            for (const app of [...allApps.value].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id))) {
                 if (enabledMap.has(app.id)) {
                     result.push({ app, enabled: false });
                 }
@@ -334,6 +363,75 @@ createApp({
             const data = await response.json();
             if (!response.ok) throw new Error(data.error || 'Failed to load app launchers');
             allApps.value = data.apps || [];
+            const validIds = new Set(allApps.value.map(app => app.id));
+            const drafts = {};
+            for (const id of Object.keys(tvAppDrafts.value)) {
+                const draft = tvAppDrafts.value[id].filter(appId => validIds.has(appId));
+                if (!sameAppIds(draft, savedTvAppIds(id))) drafts[id] = draft;
+            }
+            tvAppDrafts.value = drafts;
+        };
+
+        const loadAdmin = async () => {
+            try {
+                const response = await fetch('api/admin/config');
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Could not load admin settings');
+                adminURL.value = data.public_url || '';
+            } catch (error) {
+                adminStatus.value = error.message;
+            }
+        };
+
+        const saveAdmin = async () => {
+            savingAdmin.value = true;
+            adminStatus.value = '';
+            try {
+                const response = await fetch('api/admin/config', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ public_url: adminURL.value.trim() })
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Could not save URL');
+                adminURL.value = data.public_url || '';
+                adminStatus.value = 'Saved. The latest URL will be sent with the next companion request.';
+            } catch (error) {
+                adminStatus.value = error.message;
+            } finally {
+                savingAdmin.value = false;
+            }
+        };
+
+        const downloadDiagnostics = async () => {
+            if (!configuredTvId.value || companionBusy.value) return;
+            companionBusy.value = true;
+            adminStatus.value = 'Downloading diagnostics. First-time trust may require approval on the TV.';
+            try {
+                const response = await fetch('api/admin/companion', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ tv_id: configuredTvId.value, mode: 'diagnostics' })
+                });
+                if (!response.ok) {
+                    const data = await response.json();
+                    throw new Error(data.error || 'Companion request failed');
+                }
+                const blob = await response.blob();
+                const link = document.createElement('a');
+                const objectURL = URL.createObjectURL(blob);
+                link.href = objectURL;
+                link.download = 'droidtv-diagnostics.json';
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(objectURL), 1000);
+                adminStatus.value = 'Diagnostics downloaded.';
+            } catch (error) {
+                adminStatus.value = error.message;
+            } finally {
+                companionBusy.value = false;
+            }
         };
 
         const openLauncherView = async () => {
@@ -341,8 +439,7 @@ createApp({
             showTvMenu.value = false;
             configuredTvId.value = selectedTvId.value || (tvs.value[0] ? tvs.value[0].id : '');
             try {
-                await Promise.all([loadApps(), refreshTvs()]);
-                syncConfiguredApps();
+                await Promise.all([loadApps(), refreshTvs(), loadAdmin()]);
             } catch (error) {
                 showError(error.message || 'Failed to load app launchers');
             }
@@ -354,27 +451,42 @@ createApp({
         };
 
         const selectConfiguredTv = (tvId) => {
+            if (savingTvApps.value || companionBusy.value) return;
             configuredTvId.value = tvId;
-            syncConfiguredApps();
+        };
+
+        const toggleTvApp = (appId, checked) => {
+            if (!configuredTvId.value || savingTvApps.value) return;
+            const ids = configuredAppIds.value.filter(id => id !== appId);
+            if (checked) ids.push(appId);
+            configuredAppIds.value = ids;
         };
 
         const saveTvAppConfiguration = async () => {
-            if (!configuredTvId.value) return;
+            if (!configuredTvId.value || savingTvApps.value || !tvAppsDirty.value) return;
+            const tvId = configuredTvId.value;
+            const ids = [...configuredAppIds.value];
             savingTvApps.value = true;
             try {
                 const response = await fetch(
-                    `api/tvs/${encodeURIComponent(configuredTvId.value)}/apps`,
+                    `api/tvs/${encodeURIComponent(tvId)}/apps`,
                     {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ app_ids: configuredAppIds.value })
+                        body: JSON.stringify({ app_ids: ids })
                     }
                 );
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || 'Failed to save TV apps');
                 const index = tvs.value.findIndex(tv => tv.id === data.tv.id);
                 if (index !== -1) tvs.value[index] = data.tv;
-                if (configuredTvId.value === selectedTvId.value) await checkStatus();
+                const draft = tvAppDrafts.value[tvId];
+                if (draft && sameAppIds(draft, ids)) {
+                    const drafts = { ...tvAppDrafts.value };
+                    delete drafts[tvId];
+                    tvAppDrafts.value = drafts;
+                }
+                if (tvId === selectedTvId.value) await checkStatus();
             } catch (error) {
                 showError(error.message || 'Failed to save TV apps');
             } finally {
@@ -386,6 +498,8 @@ createApp({
             editingAppId.value = '';
             appFormName.value = '';
             appFormPackageId.value = '';
+            appFormCompanion.value = false;
+            appFormInstallURL.value = '';
             appFormIconClass.value = '';
             appIconFile.value = null;
             editingAppHasUploadedIcon.value = false;
@@ -401,6 +515,20 @@ createApp({
             editingAppId.value = app.id;
             appFormName.value = app.name;
             appFormPackageId.value = app.package_id;
+            appFormCompanion.value = false;
+            appFormInstallURL.value = '';
+            try {
+                const target = new URL(app.package_id);
+                // Leave explicit activity/advanced URI configurations in the raw target field.
+                if (target.protocol === 'droidtv:' && target.host === 'launch' &&
+                    target.searchParams.has('id') && !target.searchParams.has('activity') && !target.searchParams.has('data')) {
+                    appFormPackageId.value = target.searchParams.get('id');
+                    appFormInstallURL.value = target.searchParams.get('install') || '';
+                    appFormCompanion.value = true;
+                }
+            } catch (error) {
+                // Ordinary package IDs are not URLs.
+            }
             appFormIconClass.value = app.icon_class || (app.has_uploaded_icon ? '' : (app.icon || ''));
             appIconFile.value = null;
             editingAppHasUploadedIcon.value = Boolean(app.has_uploaded_icon);
@@ -415,10 +543,31 @@ createApp({
 
         const saveApp = async () => {
             const name = appFormName.value.trim();
-            const packageId = appFormPackageId.value.trim();
+            let packageId = appFormPackageId.value.trim();
             if (!name || !packageId) {
                 showError('Enter an app name and Android package ID');
                 return;
+            }
+            if (appFormCompanion.value) {
+                if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(packageId)) {
+                    showError('Enter the exact installed Android package ID');
+                    return;
+                }
+                const install = appFormInstallURL.value.trim();
+                if (install && install !== 'none') {
+                    try {
+                        const target = new URL(install);
+                        if (!((target.protocol === 'https:' && target.hostname && !target.username && !target.password) ||
+                            (target.protocol === 'market:' && target.hostname === 'details' && target.searchParams.get('id')))) {
+                            throw new Error('Invalid install URL');
+                        }
+                    } catch (error) {
+                        showError('Use an HTTPS install URL, market://details?id=..., or none');
+                        return;
+                    }
+                }
+                packageId = 'droidtv://launch?id=' + encodeURIComponent(packageId) +
+                    (install ? '&install=' + encodeURIComponent(install) : '');
             }
             savingApp.value = true;
             const formData = new FormData();
@@ -443,7 +592,6 @@ createApp({
                 showAppModal.value = false;
                 resetAppForm();
                 await Promise.all([loadApps(), refreshTvs()]);
-                syncConfiguredApps();
                 if (selectedTvId.value) await checkStatus();
             } catch (error) {
                 showError(error.message || 'Failed to save app launcher');
@@ -452,23 +600,35 @@ createApp({
             }
         };
 
-        const deleteApp = async (app) => {
-            if (!window.confirm(`Delete ${app.name} from every TV?`)) return;
+        const deleteEditingApp = async () => {
+            const app = allApps.value.find(item => item.id === editingAppId.value);
+            if (!app || savingApp.value || !window.confirm(`Delete ${app.name} from every TV?`)) return;
+            savingApp.value = true;
             try {
                 const response = await fetch(`api/apps/${encodeURIComponent(app.id)}`, {
                     method: 'DELETE'
                 });
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || 'Failed to delete app launcher');
+                showAppModal.value = false;
+                resetAppForm();
+                // Remove deleted IDs from every pending TV selection before reloading.
+                const drafts = {};
+                for (const id of Object.keys(tvAppDrafts.value)) {
+                    drafts[id] = tvAppDrafts.value[id].filter(appId => appId !== app.id);
+                }
+                tvAppDrafts.value = drafts;
                 await Promise.all([loadApps(), refreshTvs()]);
-                syncConfiguredApps();
                 if (selectedTvId.value) await checkStatus();
             } catch (error) {
                 showError(error.message || 'Failed to delete app launcher');
+            } finally {
+                savingApp.value = false;
             }
         };
 
         const moveTvAppUp = (appId) => {
+            if (savingTvApps.value) return;
             const index = configuredAppIds.value.indexOf(appId);
             if (index <= 0) return;
             const items = [...configuredAppIds.value];
@@ -479,6 +639,7 @@ createApp({
         };
 
         const moveTvAppDown = (appId) => {
+            if (savingTvApps.value) return;
             const index = configuredAppIds.value.indexOf(appId);
             if (index < 0 || index >= configuredAppIds.value.length - 1) return;
             const items = [...configuredAppIds.value];
@@ -486,42 +647,6 @@ createApp({
             items[index] = items[index + 1];
             items[index + 1] = temp;
             configuredAppIds.value = items;
-        };
-
-        const saveAppOrder = async () => {
-            try {
-                const response = await fetch('api/apps/reorder', {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ app_ids: allApps.value.map(a => a.id) })
-                });
-                const data = await response.json();
-                if (!response.ok) throw new Error(data.error || 'Failed to reorder app launchers');
-                allApps.value = data.apps || [];
-                if (selectedTvId.value) await checkStatus();
-            } catch (error) {
-                showError(error.message || 'Failed to reorder app launchers');
-            }
-        };
-
-        const moveAppUp = async (index) => {
-            if (index <= 0 || index >= allApps.value.length) return;
-            const items = [...allApps.value];
-            const temp = items[index];
-            items[index] = items[index - 1];
-            items[index - 1] = temp;
-            allApps.value = items;
-            await saveAppOrder();
-        };
-
-        const moveAppDown = async (index) => {
-            if (index < 0 || index >= allApps.value.length - 1) return;
-            const items = [...allApps.value];
-            const temp = items[index];
-            items[index] = items[index + 1];
-            items[index + 1] = temp;
-            allApps.value = items;
-            await saveAppOrder();
         };
 
         /**
@@ -749,6 +874,20 @@ createApp({
          * Global keyboard listener for D-pad and navigation
          */
         const handleGlobalKeyDown = (event) => {
+            // Only forward volume events actually delivered by the foreground browser.
+            const volumeKeys = {
+                AudioVolumeUp: 'KEYCODE_VOLUME_UP', VolumeUp: 'KEYCODE_VOLUME_UP',
+                AudioVolumeDown: 'KEYCODE_VOLUME_DOWN', VolumeDown: 'KEYCODE_VOLUME_DOWN',
+                AudioVolumeMute: 'KEYCODE_VOLUME_MUTE', VolumeMute: 'KEYCODE_VOLUME_MUTE'
+            };
+            const volumeKey = volumeKeys[event.key] || volumeKeys[event.code];
+            if (volumeKey) {
+                if (!document.hidden && connectionStatus.value && !event.defaultPrevented) {
+                    event.preventDefault();
+                    if (!event.repeat || volumeKey !== 'KEYCODE_VOLUME_MUTE') sendKey(volumeKey);
+                }
+                return;
+            }
             // If the user is typing in an input field, don't trigger global hotkeys
             const isInputFocus = event.target.tagName === 'INPUT' ||
                 event.target.tagName === 'TEXTAREA' ||
@@ -1130,14 +1269,25 @@ createApp({
             pwaHelpMessage,
             currentView,
             allApps,
+            adminURL,
+            adminStatus,
+            savingAdmin,
+            companionBusy,
+            saveAdmin,
+            downloadDiagnostics,
             configuredTvId,
             configuredAppIds,
             orderedTvApps,
+            tvAppsDirty,
+            pendingTvCount,
+            toggleTvApp,
             savingTvApps,
             showAppModal,
             editingAppId,
             appFormName,
             appFormPackageId,
+            appFormCompanion,
+            appFormInstallURL,
             appFormIconClass,
             appIconFile,
             editingAppHasUploadedIcon,
@@ -1163,12 +1313,9 @@ createApp({
             openEditApp,
             handleAppIconChange,
             saveApp,
-            deleteApp,
+            deleteEditingApp,
             moveTvAppUp,
             moveTvAppDown,
-            moveAppUp,
-            moveAppDown,
-            saveAppOrder,
             handleKeyboardInput,
             handleKeyDown,
             sendSpecialKey,

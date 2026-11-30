@@ -315,6 +315,19 @@ func (r *Remote) SendKey(name string) error {
 }
 
 func (r *Remote) Launch(link string) error {
+	if strings.HasPrefix(link, "droidtv-key://") {
+		// System launchers use only the known TV/guide/featured-app keys.
+		switch link {
+		case "droidtv-key://170":
+			return r.SendKey("170")
+		case "droidtv-key://172":
+			return r.SendKey("172")
+		case "droidtv-key://297":
+			return r.SendKey("297")
+		default:
+			return errors.New("unsupported system launcher key")
+		}
+	}
 	if u, err := url.Parse(link); err == nil && u.Scheme == "" {
 		link = "market://launch?id=" + link
 	}

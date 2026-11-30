@@ -6,10 +6,17 @@
 
 Runtime settings use `data/config.yaml`; managed records use `data/tvs.yaml` and `data/apps.yaml`; uploaded icons use `data/icons/`; generated credentials live under `data/tvs/<tv-id>/`. Begin with `config.yaml.example`. `VERSION` is the single release version and is substituted into PWA entry assets at serve time.
 
+The optional `companion/` Android project is built independently of the Go container. Preserve its no-network-listener design; use public launch intents and validate all incoming custom URI parameters. Optional launch data is restricted to HTTP(S) ACTION_VIEW in the selected package (or explicit component in that package); never fall back to an unrelated handler or accept arbitrary intent extras. Preserve raw advanced launcher URIs on PWA edits. Test with `gradle -p companion :app:assembleDebug :app:lintDebug` using JDK 17, Gradle 8.9, and Android SDK 35.
+
+Companion diagnostics and updates are explicit foreground requests; automatic settings sync uses the same signed QR-only callback. Keep diagnostic callbacks short-lived, token-bound, peer-bound and authenticated by the pinned server pairing public key after first-time TV consent; never add credentials or account details to the diagnostic report. Admin config edits must preserve unrelated YAML settings. The QR encoder is Android-only; the Go server remains standard-library-only.
+
+Companion releases use VERSION for versionName and a monotonic semver-derived versionCode. Keep the signing key outside Git; release publishing requires persistent signing secrets. Successful dev builds with signing secrets must upload a signed CI artifact even if the versioned release already exists; do not overwrite a published release asset. Maintainer setup is documented in [companion/README.md](companion/README.md#one-time-signing-setup-repository-maintainer); keep the documented alias and secret names aligned with the release workflow and `companion/setup-signing.sh`. The setup script runs as the regular user, elevates only package installation, refuses to replace an existing keystore, and requires explicit opt-in to upload secrets. Updater must validate the official HTTPS asset, package name, signer and increasing version code before invoking the Android installer. Do not allow a remotely supplied update URL or silent installs.
+
 ## Build, test, and development commands
 
 - `mkdir -p data && cp config.yaml.example data/config.yaml` creates local runtime configuration.
-- `go run ./server` starts the service on port 7503.
+- `make dev` builds and starts the foreground development server (port 7503 by default); `make dev-stop` sends SIGTERM to that tracked process from another terminal in the same Linux checkout. Requires `flock` (util-linux) and `/proc`; keep the PID/lock and binary in ignored `dev/`. `make stop` remains the production container stop target.
+- `go run ./server` starts an untracked foreground server; stop it with Ctrl+C.
 - `go build -trimpath -o droidtv-remote ./server` creates a local binary.
 - `gofmt -w server` formats server code.
 - `go test -race ./...` runs server tests and the race detector.
@@ -20,6 +27,8 @@ Runtime settings use `data/config.yaml`; managed records use `data/tvs.yaml` and
 - `podman compose -f compose-dev.yml up --build` starts the development container.
 
 ## Coding style
+
+The PWA uses one consolidated launcher list. Only per-TV enabled IDs are reorderable; disabled shared launchers are alphabetical. Preserve unsaved per-TV drafts across TV switches and shared edits, prune deleted IDs, and keep legacy shared reorder REST/MCP APIs compatible. The top TV selector targets diagnostic downloads. Admin has only URL configuration and diagnostics. Send the persisted current URL in signed companion requests, including diagnostics. Send a signed QR-only settings request on initial remote connection (including a connect request to an already connected TV), limited to one attempt per TV and URL pair per server run. Never send settings app-links from the automatic reconnect loop: repeated settings intents caused EOF disconnects on hardware. The companion saves the URL after a successful callback and renders its QR code on open. No discovery, polling, extra ports, or background service.
 
 Use standard Go formatting and naming. Keep packages small, errors explicit, shared state synchronized, and HTTP response structures stable. Prefer the standard library. Do not introduce an external dependency when the required behavior is small enough to implement clearly in the repository.
 

@@ -199,7 +199,7 @@
                     </button>
                     <div class="flex-1 min-w-0">
                         <h1 class="text-lg font-bold text-white">App launchers</h1>
-                        <p class="text-xs text-gray-400">Shared library and TV availability</p>
+                        <p class="text-xs text-gray-400">Manage apps for your TVs</p>
                     </div>
                     <button @click="openAddApp" aria-label="Add app launcher"
                         class="w-10 h-10 rounded-full bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center">
@@ -401,138 +401,116 @@
 
         <!-- App Launcher Management View -->
         <main v-if="currentView === 'apps'" class="max-w-md mx-auto px-4 py-6 pb-24">
-            <section class="glass rounded-3xl p-5 mb-6 shadow-xl">
-                <div class="flex items-start gap-3 mb-4">
-                    <span
-                        class="w-10 h-10 rounded-full bg-blue-950 text-blue-400 flex items-center justify-center flex-shrink-0">
-                        <i class="mdi mdi-television-guide text-xl"></i>
-                    </span>
-                    <div>
-                        <h2 class="text-lg font-bold text-white">Available on TV</h2>
-                        <p class="text-xs text-gray-400">Choose which shared launchers appear on each TV.</p>
-                    </div>
-                </div>
-                <select v-if="tvs.length" :value="configuredTvId" @change="selectConfiguredTv($event.target.value)"
-                    class="w-full px-4 py-3 mb-4 bg-slate-800 text-white rounded-xl border border-slate-600 focus:border-blue-400 focus:outline-none">
+            <section class="glass rounded-3xl p-4 shadow-xl">
+                <label v-if="tvs.length" for="launcher-tv" class="block text-sm text-gray-300 mb-2">Configure TV</label>
+                <select v-if="tvs.length" id="launcher-tv" :value="configuredTvId" @change="selectConfiguredTv($event.target.value)"
+                    :disabled="savingTvApps || companionBusy"
+                    class="w-full px-3 py-3 mb-3 bg-slate-800 text-white rounded-xl border border-slate-600 focus:border-blue-400 focus:outline-none disabled:opacity-50">
                     <option v-for="tv in tvs" :key="tv.id" :value="tv.id">{{ tv.name }}</option>
                 </select>
-                <div v-if="configuredTvId && allApps.length"
-                    class="space-y-2 max-h-72 overflow-y-auto hide-scrollbar mb-4">
-                    <label v-for="item in orderedTvApps" :key="item.app.id"
-                        class="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 cursor-pointer">
-                        <div class="flex items-center gap-3 min-w-0 flex-1">
-                            <input v-model="configuredAppIds" type="checkbox" :value="item.app.id"
-                                class="w-5 h-5 accent-blue-600 flex-shrink-0">
-                            <span
-                                class="w-9 h-9 rounded-lg bg-slate-900 flex items-center justify-center overflow-hidden flex-shrink-0">
+                <p v-else class="text-sm text-gray-400 mb-3">Add a TV to configure availability and order. Shared launchers can still be edited.</p>
+                <div v-if="configuredTvId" class="flex items-center justify-between gap-2 mb-3 text-sm">
+                    <span class="text-white">{{ configuredAppIds.length }} of {{ allApps.length }} apps enabled</span>
+                    <span :class="tvAppsDirty ? 'text-amber-300' : 'text-gray-400'">{{ tvAppsDirty ? 'Unsaved changes' : 'Saved' }}</span>
+                </div>
+                <p v-if="pendingTvCount > (tvAppsDirty ? 1 : 0)" class="text-xs text-amber-300 mb-3">Other TVs have unsaved changes. Switch TVs to save them.</p>
+                <div v-if="allApps.length" class="space-y-2">
+                    <template v-for="(item, index) in orderedTvApps" :key="item.app.id">
+                        <h2 v-if="configuredTvId && index === 0 && item.enabled" class="text-xs font-semibold text-gray-400 pt-1 pb-1">Enabled · Remote display order</h2>
+                        <h2 v-if="configuredTvId && index === configuredAppIds.length" class="text-xs font-semibold text-gray-400 pt-3 pb-1">Not enabled on this TV</h2>
+                        <article class="flex items-center gap-2 px-2 py-2 rounded-xl bg-slate-800">
+                            <input v-if="configuredTvId" type="checkbox" :checked="item.enabled" @change="toggleTvApp(item.app.id, $event.target.checked)"
+                                :aria-label="`Enable ${item.app.name} on selected TV`" :disabled="savingTvApps"
+                                class="w-5 h-5 accent-blue-600 flex-shrink-0 disabled:opacity-40">
+                            <span class="w-9 h-9 rounded-lg bg-slate-900 flex items-center justify-center overflow-hidden flex-shrink-0">
                                 <img v-if="item.app.icon && item.app.icon.includes('.')" :src="item.app.icon"
                                     :alt="item.app.name" class="w-full h-full object-contain">
-                                <i v-else-if="item.app.icon"
-                                    :class="['mdi', item.app.icon, 'text-xl', 'text-white']"></i>
-                                <span v-else class="text-[10px] font-bold text-gray-300">{{ item.app.name.slice(0,
-                                    2).toUpperCase() }}</span>
+                                <i v-else-if="item.app.icon" :class="['mdi', item.app.icon, 'text-xl', 'text-white']"></i>
+                                <span v-else class="text-[10px] font-bold text-gray-300">{{ item.app.name.slice(0, 2).toUpperCase() }}</span>
                             </span>
-                            <span class="text-sm text-white truncate">{{ item.app.name }}</span>
-                        </div>
-                        <div v-if="item.enabled" class="flex items-center gap-1 ml-2 flex-shrink-0">
-                            <button type="button" @click.stop.prevent="moveTvAppUp(item.app.id)"
-                                :disabled="configuredAppIds.indexOf(item.app.id) === 0"
-                                :aria-label="`Move ${item.app.name} up`"
-                                class="w-8 h-8 rounded-lg text-gray-300 hover:text-white hover:bg-slate-600 flex items-center justify-center disabled:opacity-30 disabled:hover:bg-transparent">
-                                <i class="mdi mdi-chevron-up text-lg"></i>
+                            <div class="min-w-0 flex-1">
+                                <h3 :class="!configuredTvId || item.enabled ? 'text-white' : 'text-gray-300'" class="text-sm font-semibold truncate">{{ item.app.name }}</h3>
+                                <p class="text-xs text-gray-400 truncate" :title="item.app.package_id">{{ item.app.package_id }}</p>
+                            </div>
+                            <div v-if="configuredTvId && item.enabled" class="flex flex-col flex-shrink-0">
+                                <button type="button" @click="moveTvAppUp(item.app.id)"
+                                    :disabled="savingTvApps || index === 0" :aria-label="`Move ${item.app.name} up`"
+                                    class="w-8 h-7 rounded-lg text-gray-300 hover:text-white hover:bg-slate-600 disabled:opacity-30">
+                                    <i class="mdi mdi-chevron-up text-lg"></i>
+                                </button>
+                                <button type="button" @click="moveTvAppDown(item.app.id)"
+                                    :disabled="savingTvApps || index === configuredAppIds.length - 1" :aria-label="`Move ${item.app.name} down`"
+                                    class="w-8 h-7 rounded-lg text-gray-300 hover:text-white hover:bg-slate-600 disabled:opacity-30">
+                                    <i class="mdi mdi-chevron-down text-lg"></i>
+                                </button>
+                            </div>
+                            <button type="button" @click="openEditApp(item.app)" :disabled="savingTvApps"
+                                :aria-label="`Edit shared launcher ${item.app.name}`"
+                                class="w-9 h-9 rounded-lg text-gray-300 hover:text-white hover:bg-slate-700 flex-shrink-0 disabled:opacity-30">
+                                <i class="mdi mdi-pencil-outline text-lg"></i>
                             </button>
-                            <button type="button" @click.stop.prevent="moveTvAppDown(item.app.id)"
-                                :disabled="configuredAppIds.indexOf(item.app.id) === configuredAppIds.length - 1"
-                                :aria-label="`Move ${item.app.name} down`"
-                                class="w-8 h-8 rounded-lg text-gray-300 hover:text-white hover:bg-slate-600 flex items-center justify-center disabled:opacity-30 disabled:hover:bg-transparent">
-                                <i class="mdi mdi-chevron-down text-lg"></i>
-                            </button>
-                        </div>
-                    </label>
+                        </article>
+                    </template>
                 </div>
-                <p v-else-if="!tvs.length" class="text-sm text-gray-400 text-center py-4">Add a TV before configuring
-                    availability.</p>
-                <p v-else-if="!allApps.length" class="text-sm text-gray-400 text-center py-4">Add a launcher to
-                    configure it.</p>
-                <button v-if="configuredTvId" @click="saveTvAppConfiguration" :disabled="savingTvApps"
-                    class="w-full px-4 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-semibold disabled:opacity-50">
+                <div v-else class="py-6 text-center">
+                    <i class="mdi mdi-apps text-4xl text-gray-600"></i>
+                    <p class="text-gray-400 mt-2">No app launchers yet.</p>
+                    <button @click="openAddApp" class="mt-4 px-4 py-2 bg-blue-600 text-white rounded-xl">Add launcher</button>
+                </div>
+                <button v-if="configuredTvId" @click="saveTvAppConfiguration" :disabled="savingTvApps || !tvAppsDirty"
+                    class="w-full mt-4 px-4 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-semibold disabled:opacity-50">
                     <i v-if="savingTvApps" class="mdi mdi-loading mdi-spin mr-1"></i>
                     {{ savingTvApps ? 'Saving...' : 'Save TV apps' }}
                 </button>
+                <p class="text-xs text-gray-400 mt-3">Selections and order apply only to this TV. Editing or deleting a launcher affects every TV.</p>
             </section>
-
-            <section>
-                <div class="flex items-center justify-between mb-3 px-1">
-                    <div>
-                        <h2 class="text-lg font-bold text-white">Shared launchers</h2>
-                        <p class="text-xs text-gray-400">Edits apply to every TV.</p>
-                    </div>
-                    <button @click="openAddApp"
-                        class="px-3 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold rounded-xl flex items-center gap-1">
-                        <i class="mdi mdi-plus"></i> Add
-                    </button>
-                </div>
-                <div v-if="allApps.length" class="space-y-3">
-                    <article v-for="(app, index) in allApps" :key="app.id"
-                        class="glass rounded-2xl p-4 flex items-center gap-3 shadow-lg">
-                        <span
-                            class="w-12 h-12 rounded-xl bg-slate-800 flex items-center justify-center overflow-hidden flex-shrink-0">
-                            <img v-if="app.icon && app.icon.includes('.')" :src="app.icon" :alt="app.name"
-                                class="w-full h-full object-contain">
-                            <i v-else-if="app.icon" :class="['mdi', app.icon, 'text-2xl', 'text-white']"></i>
-                            <span v-else class="text-sm font-bold text-gray-300">{{ app.name.slice(0, 2).toUpperCase()
-                                }}</span>
-                        </span>
-                        <div class="flex-1 min-w-0">
-                            <h3 class="text-white font-semibold truncate">{{ app.name }}</h3>
-                            <p class="text-xs text-gray-500 truncate">{{ app.package_id }}</p>
-                        </div>
-                        <div class="flex items-center gap-1 flex-shrink-0">
-                            <button type="button" @click="moveAppUp(index)" :disabled="index === 0"
-                                :aria-label="`Move ${app.name} up`"
-                                class="w-8 h-8 rounded-lg text-gray-300 hover:text-white hover:bg-slate-700 flex items-center justify-center disabled:opacity-30 disabled:hover:bg-transparent">
-                                <i class="mdi mdi-chevron-up text-lg"></i>
-                            </button>
-                            <button type="button" @click="moveAppDown(index)" :disabled="index === allApps.length - 1"
-                                :aria-label="`Move ${app.name} down`"
-                                class="w-8 h-8 rounded-lg text-gray-300 hover:text-white hover:bg-slate-700 flex items-center justify-center disabled:opacity-30 disabled:hover:bg-transparent">
-                                <i class="mdi mdi-chevron-down text-lg"></i>
-                            </button>
-                            <button type="button" @click="openEditApp(app)" :aria-label="`Edit ${app.name}`"
-                                class="w-8 h-8 rounded-lg text-gray-300 hover:text-white hover:bg-slate-700 flex items-center justify-center">
-                                <i class="mdi mdi-pencil-outline"></i>
-                            </button>
-                            <button type="button" @click="deleteApp(app)" :aria-label="`Delete ${app.name}`"
-                                class="w-8 h-8 rounded-lg text-gray-400 hover:text-red-400 hover:bg-red-950 flex items-center justify-center">
-                                <i class="mdi mdi-delete-outline"></i>
-                            </button>
-                        </div>
-                    </article>
-                </div>
-                <div v-else class="glass rounded-2xl px-5 py-10 text-center">
-                    <i class="mdi mdi-apps text-4xl text-gray-600"></i>
-                    <p class="text-gray-400 mt-2">No app launchers yet.</p>
-                    <button @click="openAddApp" class="mt-4 px-4 py-2 bg-blue-600 text-white rounded-xl">Add
-                        launcher</button>
-                </div>
+            <section class="glass rounded-3xl p-5 mt-6 shadow-xl">
+                <h2 class="text-lg font-bold text-white mb-1">Admin</h2>
+                <p class="text-xs text-gray-400 mb-4">Server URL and companion diagnostics.</p>
+                <form @submit.prevent="saveAdmin">
+                    <label for="admin-url" class="block text-sm text-gray-300 mb-2">Reverse-proxy URL (optional)</label>
+                    <input id="admin-url" v-model="adminURL" type="url" maxlength="512" placeholder="https://remote.example.com/remote/"
+                        autocapitalize="none" autocomplete="off"
+                        class="w-full px-3 py-3 bg-slate-800 text-white rounded-xl border border-slate-600">
+                    <p class="text-xs text-gray-400 mt-2 mb-3">Leave blank to use the server LAN IP and port.</p>
+                    <button type="submit" :disabled="savingAdmin || companionBusy" class="w-full py-2 bg-blue-600 text-white rounded-xl disabled:opacity-40">Save URL</button>
+                </form>
+                <button type="button" @click="downloadDiagnostics" :disabled="!configuredTvId || companionBusy || savingAdmin"
+                    class="w-full mt-4 py-3 bg-blue-600 text-white rounded-xl disabled:opacity-40">
+                    {{ companionBusy ? 'Downloading...' : 'Download diagnostics' }}
+                </button>
+                <p class="text-xs text-gray-400 mt-2">From {{ (tvs.find(tv => tv.id === configuredTvId) || {}).name || 'the selected TV' }}. First-time trust may require approval.</p>
+                <p v-if="adminStatus" role="status" class="text-sm text-gray-200 mt-3">{{ adminStatus }}</p>
             </section>
         </main>
 
         <!-- App Launcher Modal -->
         <div v-if="showAppModal" class="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center z-50 px-4"
             @click.self="showAppModal = false">
-            <form @submit.prevent="saveApp" class="glass rounded-3xl p-7 max-w-sm w-full shadow-2xl">
+            <form @submit.prevent="saveApp" class="glass rounded-3xl p-6 max-w-sm w-full shadow-2xl max-h-[90vh] overflow-y-auto">
                 <h2 class="text-2xl font-bold text-white mb-1 text-center">
-                    {{ editingAppId ? 'Edit launcher' : 'Add launcher' }}
+                    {{ editingAppId ? 'Edit shared launcher' : 'Add launcher' }}
                 </h2>
                 <p class="text-sm text-gray-400 text-center mb-6">This launcher is shared by every TV.</p>
                 <label class="block text-sm text-gray-300 mb-2" for="app-name">Name</label>
                 <input id="app-name" v-model="appFormName" type="text" maxlength="100" required placeholder="Netflix"
                     class="w-full px-4 py-3 mb-4 bg-slate-800 text-white rounded-xl border border-slate-600 focus:border-blue-400 focus:outline-none">
-                <label class="block text-sm text-gray-300 mb-2" for="app-package">Android package ID</label>
-                <input id="app-package" v-model="appFormPackageId" type="text" maxlength="255" required
+                <label class="block text-sm text-gray-300 mb-2" for="app-package">Package ID or launch URL</label>
+                <input id="app-package" v-model="appFormPackageId" type="text" maxlength="2048" required
                     placeholder="com.netflix.ninja" autocapitalize="none" autocomplete="off"
                     class="w-full px-4 py-3 mb-4 bg-slate-800 text-white rounded-xl border border-slate-600 focus:border-blue-400 focus:outline-none">
+                <label class="flex items-center gap-2 text-sm text-gray-300 mb-2">
+                    <input type="checkbox" v-model="appFormCompanion" class="accent-blue-500">
+                    Use DroidTV Companion (exact package launch)
+                </label>
+                <div v-if="appFormCompanion" class="mb-4">
+                    <label class="block text-sm text-gray-300 mb-2" for="app-install">Install URL (optional)</label>
+                    <input id="app-install" v-model="appFormInstallURL" type="text" maxlength="1500"
+                        placeholder="Default: Google Play; none to disable" autocapitalize="none" autocomplete="off"
+                        class="w-full px-4 py-3 bg-slate-800 text-white rounded-xl border border-slate-600">
+                    <p class="text-xs text-gray-400 mt-1">Requires the companion on every TV using this launcher. HTTPS or market details URL.</p>
+                </div>
+                <p v-else class="text-xs text-gray-400 mb-4">Use a native deep link, package ID, or droidtv-key://297 to test the Google TV featured-app key.</p>
                 <label class="block text-sm text-gray-300 mb-2" for="app-icon">Upload icon</label>
                 <input id="app-icon" type="file" accept="image/png,image/jpeg,image/webp,image/gif"
                     @change="handleAppIconChange"
@@ -558,6 +536,10 @@
                         {{ savingApp ? 'Saving...' : 'Save' }}
                     </button>
                 </div>
+                <button v-if="editingAppId" type="button" @click="deleteEditingApp" :disabled="savingApp"
+                    class="w-full mt-4 px-3 py-3 rounded-xl border border-red-900 text-red-400 hover:bg-red-950 disabled:opacity-50">
+                    <i class="mdi mdi-delete-outline mr-1"></i> Delete from all TVs
+                </button>
             </form>
         </div>
 

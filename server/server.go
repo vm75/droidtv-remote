@@ -36,9 +36,12 @@ type TVState struct {
 	pairing            bool
 	running            bool
 	cancel             context.CancelFunc
+	workerDone         chan struct{}
 	pairCode           chan string
 	lastClientActivity time.Time
 	activeClients      int
+	companionSyncKey   string
+	syncInFlight       bool
 }
 
 type Event struct {
@@ -76,6 +79,8 @@ type Server struct {
 	mux               *http.ServeMux
 	eventTimeout      time.Duration
 	inactivityTimeout time.Duration
+	companionMu       sync.Mutex
+	companionRequests map[string]*companionRequest
 }
 
 func NewServer(root, version string) (*Server, error) {
@@ -341,16 +346,29 @@ func (s *Server) startConnection(id string) string {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.remote != nil {
+		go s.syncCompanionSettings(context.Background(), id, st, st.remote)
 		return "connected"
 	}
 	if st.running || st.connecting || st.pairing {
 		return "already_in_progress"
 	}
+	if st.workerDone != nil {
+		select {
+		case <-st.workerDone:
+		default:
+			return "already_in_progress"
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	st.cancel = cancel
 	st.running = true
 	st.connecting = true
-	go s.initialConnect(ctx, id, st)
+	done := make(chan struct{})
+	st.workerDone = done
+	go func() {
+		defer close(done)
+		s.initialConnect(ctx, id, st)
+	}()
 	return "connecting"
 }
 
@@ -366,10 +384,14 @@ func (s *Server) initialConnect(ctx context.Context, id string, st *TVState) {
 		st.mu.Unlock()
 		return
 	}
+	go s.syncCompanionSettings(ctx, id, st, remote)
 	s.monitor(ctx, id, st, remote)
 }
 
 func (s *Server) initializeTV(ctx context.Context, id string, st *TVState) (*Remote, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	s.mu.RLock()
 	tv := s.tvs[id]
 	var host string
@@ -564,7 +586,13 @@ func (s *Server) disconnect(id string) {
 	st.pairing = false
 	st.running = false
 	st.pairCode = nil
+	done := st.workerDone
 	st.mu.Unlock()
+	// A cancelled worker may still be writing certificates. Wait without
+	// holding either mutex before forgetting the TV or removing its data.
+	if done != nil {
+		<-done
+	}
 }
 
 func (s *Server) broadcast(event Event) {
@@ -640,6 +668,11 @@ func decodeJSON(r *http.Request, v any) error {
 func (s *Server) routes() {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/status", s.handleStatus)
+	m.HandleFunc("GET /api/admin/config", s.handleAdminConfig)
+	m.HandleFunc("PUT /api/admin/config", s.handleAdminConfig)
+	m.HandleFunc("POST /api/admin/companion", s.handleCompanionRequest)
+	m.HandleFunc("POST /api/companion/report", s.handleCompanionReport)
+	m.HandleFunc("GET /api/companion/challenge", s.handleCompanionChallenge)
 	m.HandleFunc("GET /api/tvs", s.handleTVs)
 	m.HandleFunc("POST /api/tvs", s.handleAddTV)
 	m.HandleFunc("DELETE /api/tvs/{tv_id}", s.handleForgetTV)
@@ -944,7 +977,7 @@ func validateApp(name, pkg, icon string) error {
 	if strings.TrimSpace(name) == "" || len(name) > 100 {
 		return errors.New("App name is required (100 characters maximum)")
 	}
-	if strings.TrimSpace(pkg) == "" || len(pkg) > 255 || strings.IndexFunc(pkg, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' }) >= 0 {
+	if strings.TrimSpace(pkg) == "" || len(pkg) > 2048 || (!strings.HasPrefix(pkg, "droidtv://launch?") && len(pkg) > 255) || strings.IndexFunc(pkg, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' }) >= 0 {
 		return errors.New("A valid Android package ID is required")
 	}
 	if icon != "" && !regexp.MustCompile(`^mdi-[A-Za-z0-9-]{1,90}$`).MatchString(icon) {
