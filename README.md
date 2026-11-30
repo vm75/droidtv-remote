@@ -82,6 +82,8 @@ Uploaded icons may be PNG, JPEG, WebP, or GIF and must be 2 MB or smaller. They 
 
 ## Optional Android TV companion
 
+The companion uses the droidtv-remote project logo for its app icon and Android TV launcher banner.
+
 Install [DroidTV Companion](companion/README.md) on TVs where package launches fail. It handles exact installed package names (including sideloaded apps) and opens an install page when a launchable app is unavailable. Use **Use DroidTV Companion** in the PWA launcher editor and optionally provide an HTTPS or Play Store details URL; leave blank for Google Play, or use `none` to disable the fallback. Existing deep links and data files remain compatible. Enable companion launchers only on TVs with the APK installed.
 
 For Google TV Live, use the following raw launcher target in **Package ID / URL**, with **Use DroidTV Companion** unchecked (the URI already selects the companion): `droidtv://launch?id=com.google.android.apps.tv.launcherx&data=https%3A%2F%2Ftv.google.com%2Fdestination%2Flive&install=none`. It sends an HTTP(S) ACTION_VIEW intent restricted to Google TV Home, avoiding browser/downloader interception. The destination was verified via ADB on Chromecast; install the updated companion to use it. Other firmware may differ. Legacy `droidtv-key://297`, `droidtv-key://172`, and `droidtv-key://170` remain available but are firmware-dependent.
