@@ -437,7 +437,7 @@ createApp({
         const openCompanionAPK = async () => {
             if (!configuredTvId.value || companionBusy.value || savingAdmin.value) return;
             companionBusy.value = 'apk';
-            adminStatus.value = 'Opening companion. Approve trust on the TV within 30 seconds if prompted; otherwise the APK download will be tried.';
+            adminStatus.value = 'Opening companion. Approve any current trust prompt on the TV; if no response arrives, the APK download will be tried.';
             try {
                 const response = await fetch('api/admin/companion', {
                     method: 'POST',

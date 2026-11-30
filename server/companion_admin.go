@@ -22,7 +22,7 @@ import (
 
 const (
 	companionReportLimit  = 2 * 1024 * 1024
-	companionProbeTimeout = 30 * time.Second
+	companionProbeTimeout = 45 * time.Second
 )
 
 var (
@@ -36,6 +36,48 @@ type companionRequest struct {
 	cert          tls.Certificate
 	result        chan json.RawMessage
 	challengeSeen atomic.Bool
+}
+
+// Only one companion request can be active on a remote connection: the
+// Android activity ignores new requests while processing or asking for trust.
+// QR callers with the same settings share the original token and its result.
+type companionFlight struct {
+	mode, lan, display string
+	done               chan struct{}
+	report             json.RawMessage
+	status             int
+	err                error
+}
+
+func (r *Remote) claimCompanionFlight(mode, lan, display string) (*companionFlight, bool, error) {
+	r.companionMu.Lock()
+	defer r.companionMu.Unlock()
+	if f := r.companionRun; f != nil {
+		if mode == "qr" && f.mode == mode && f.lan == lan && f.display == display {
+			return f, false, nil
+		}
+		return nil, false, errors.New("Another companion request is active. Approve trust on the TV or wait for it to finish")
+	}
+	f := &companionFlight{mode: mode, lan: lan, display: display, done: make(chan struct{})}
+	r.companionRun = f
+	return f, true, nil
+}
+
+func (r *Remote) finishCompanionFlight(f *companionFlight, report json.RawMessage, status int, err error) {
+	r.companionMu.Lock()
+	defer r.companionMu.Unlock()
+	f.report, f.status, f.err = report, status, err
+	r.companionRun = nil
+	close(f.done)
+}
+
+func (f *companionFlight) wait(ctx context.Context) (json.RawMessage, int, error) {
+	select {
+	case <-f.done:
+		return f.report, f.status, f.err
+	case <-ctx.Done():
+		return nil, 408, ctx.Err()
+	}
 }
 
 func normalizePublicURL(value string) (string, error) {
@@ -148,6 +190,7 @@ func (s *Server) handleCompanionRequest(w http.ResponseWriter, r *http.Request) 
 			return status, err
 		}, latestCompanionAPK)
 		if err != nil {
+			log.Printf("companion open %s: %v", id, err)
 			if r.Context().Err() == nil {
 				apiError(w, status, err.Error())
 			}
@@ -258,10 +301,30 @@ func (s *Server) syncCompanionSettings(ctx context.Context, id string, st *TVSta
 // Both explicit administration and automatic QR settings use the same
 // short-lived, peer-bound signed request and callback.
 func (s *Server) requestCompanion(ctx context.Context, remote *Remote, mode, lan, display string) (json.RawMessage, int, error) {
-	return s.requestCompanionFor(ctx, remote, mode, lan, display, 55*time.Second)
+	timeout := 55 * time.Second
+	if mode == "qr" {
+		timeout = companionProbeTimeout
+	}
+	return s.requestCompanionFor(ctx, remote, mode, lan, display, timeout)
 }
 
 func (s *Server) requestCompanionFor(ctx context.Context, remote *Remote, mode, lan, display string, timeout time.Duration) (json.RawMessage, int, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 408, err
+	}
+	f, owner, err := remote.claimCompanionFlight(mode, lan, display)
+	if err != nil {
+		return nil, 409, err
+	}
+	if !owner {
+		return f.wait(ctx)
+	}
+	report, status, err := s.sendCompanionRequest(ctx, remote, mode, lan, display, timeout)
+	remote.finishCompanionFlight(f, report, status, err)
+	return report, status, err
+}
+
+func (s *Server) sendCompanionRequest(ctx context.Context, remote *Remote, mode, lan, display string, timeout time.Duration) (json.RawMessage, int, error) {
 	peer, ok := remote.conn.RemoteAddr().(*net.TCPAddr)
 	if !ok {
 		return nil, 409, errors.New("A directly reachable private LAN address and valid server URL are required for companion callbacks")
