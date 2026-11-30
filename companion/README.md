@@ -10,7 +10,7 @@ Use JDK 17, Gradle 8.9 and Android SDK 35:
 
 Or download the `droidtv-companion-debug` artifact from the [Companion and remote checks workflow](https://github.com/vm75/droidtv-remote/actions/workflows/companion-build.yml) after a successful build. Extract app-debug.apk and transfer/install it on the TV using your preferred APK installer. Allow installation from that source if prompted. Debug APKs from different CI runs may have different signing keys; uninstall the old debug build before installing a differently signed build. No automatic APK installation is attempted.
 
-Open the companion from the TV's app list for the branded QR screen. Download the installed app inventory through PWA Admin. No second pairing is required. The remote sends a custom URI over the existing paired Remote v2 connection.
+Open the companion from the TV's app list (look for the droidtv-remote project logo on its launcher icon or banner) for the branded QR screen. Download the installed app inventory through PWA Admin. No second pairing is required. The remote sends a custom URI over the existing paired Remote v2 connection.
 
 ## Configure
 

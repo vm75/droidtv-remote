@@ -20,8 +20,8 @@
         <package android:name="com.google.android.apps.tv.launcherx" />
     </queries>
     <application android:label="DroidTV Companion"
-        android:icon="@drawable/companion_icon"
-        android:banner="@drawable/companion_icon"
+        android:icon="@drawable/project_logo"
+        android:banner="@drawable/companion_banner"
         android:allowBackup="false"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.NoActionBar">

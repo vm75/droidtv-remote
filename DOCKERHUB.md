@@ -29,6 +29,8 @@
 
 ## Android TV companion for package launches
 
+The companion uses the droidtv-remote project logo for its app icon and Android TV launcher banner.
+
 All plain Android package IDs, including `com.netflix.ninja`, launch through DroidTV Companion automatically without changing saved launchers. Explicit native deep links such as `netflix://` remain unchanged. Legacy market launch links are rejected locally; replace any saved explicit legacy link with its package ID. App-link requests (including companion requests) use a short-lived, separate paired TLS session so a TV that closes a rejected launch session need not disconnect the main remote. No automatic launch replay; an accepted send does not prove that an app opened. TVs must support simultaneous sessions for isolation; unexpected primary disconnects are retried immediately, with backoff after failed attempts.
 
 Install [DroidTV Companion](https://github.com/vm75/droidtv-remote/blob/dev/companion/README.md) on every TV that uses package-ID launchers. It handles exact installed package names (including sideloaded apps) and opens an install page when a launchable app is unavailable. Enter the package ID in the PWA launcher editor and optionally provide an HTTPS or Play Store details URL; leave blank for Google Play, or use `none` to disable the fallback. Existing deep links and data files remain compatible. Enable companion launchers only on TVs with the APK installed.
