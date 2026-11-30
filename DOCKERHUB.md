@@ -35,7 +35,7 @@ For Google TV Live, use the following raw launcher target in **Package ID / URL*
 
 Foreground browser volume-key events are forwarded to the selected connected TV when the OS/browser delivers them. Most mobile PWAs cannot intercept physical volume buttons; on-screen volume buttons continue to work everywhere.
 
-Select a TV in **App launchers** to see enabled apps in remote order, followed by disabled apps alphabetically. Check, uncheck and reorder enabled apps, then **Save TV apps** for that TV. Unsaved TV drafts are retained while switching TVs or editing launchers in the same PWA session. Add/edit/delete operations affect the shared library, with deletion confirmed in the editor. The same TV selector targets Admin companion actions.
+Select a TV in **App launchers** to see enabled apps in remote order, followed by disabled apps alphabetically. Check, uncheck and reorder enabled apps, then **Save TV apps** for that TV. Unsaved TV drafts are retained while switching TVs or editing launchers in the same PWA session. Add offers popular editable Android TV presets or a custom launcher; existing presets are hidden. Add/edit/delete operations affect the shared library, with deletion confirmed in the editor. Icons are displayed in priority order: uploaded image, HTTP(S) web icon URL, Material icon class, then app name; image load errors fall back to the next option. Preset targets and logos may vary by device, region or provider. The same TV selector targets Admin companion actions.
 
 ### Companion admin and QR code
 

@@ -95,7 +95,9 @@ global.fetch = async (url, options = {}) => {
     if ((url === 'api/apps' && options.method === 'POST') ||
         (url.startsWith('api/apps/') && options.method === 'PUT')) {
         const id = options.method === 'POST' ? 'plex' : url.split('/')[2];
-        const app = { id, name: options.body.get('name'), package_id: options.body.get('package_id'), icon: '' };
+        const app = { id, name: options.body.get('name'), package_id: options.body.get('package_id'),
+            icon: options.body.get('icon_url') || options.body.get('icon_class'),
+            icon_url: options.body.get('icon_url'), icon_class: options.body.get('icon_class') };
         appSaveRequests.push({ name: app.name, packageId: app.package_id });
         const index = mockApps.findIndex(item => item.id === id);
         if (index < 0) mockApps.push(app);
@@ -237,10 +239,30 @@ mountedCallbacks[0]();
     assert.deepEqual(exposed.configuredAppIds.value, ['youtube', 'netflix']);
     assert.equal(exposed.tvAppsDirty.value, true);
     exposed.openAddApp();
-    exposed.appFormName.value = 'Plex';
-    exposed.appFormPackageId.value = 'com.plexapp.android';
+    assert.equal(exposed.availablePresets.value.some(p => p.package_id === 'com.netflix.ninja'), false);
+    assert.equal(exposed.availablePresets.value.some(p => p.name === 'Peacock'), true);
+    assert.equal(exposed.availablePresets.value.some(p => p.name === 'HBO Max'), true);
+    exposed.chooseAppPreset('com.plexapp.android');
+    assert.equal(exposed.appFormName.value, 'Plex');
+    assert.equal(exposed.appFormPackageId.value, 'com.plexapp.android');
+    assert.match(exposed.appFormIconURL.value, /^https:/);
+    assert.equal(exposed.appFormIconClass.value, 'mdi-plex');
+    exposed.chooseAppPreset('custom');
+    assert.equal(exposed.appFormName.value, '');
+    exposed.chooseAppPreset('com.plexapp.android');
+    const iconApp = { id: 'sample', icon: 'icons/sample.png', has_uploaded_icon: true, icon_url: 'https://example.org/image?id=1', icon_class: 'mdi-plex' };
+    assert.equal(exposed.iconImage(iconApp), 'icons/sample.png');
+    exposed.iconFailed(iconApp, { target: { getAttribute: () => 'icons/sample.png' } });
+    assert.equal(exposed.iconImage(iconApp), iconApp.icon_url);
+    exposed.iconFailed(iconApp, { target: { getAttribute: () => iconApp.icon_url } });
+    assert.equal(exposed.iconImage(iconApp), '');
+    assert.equal(exposed.materialIcon(iconApp), 'mdi-plex');
     await exposed.saveApp();
     assert.deepEqual(appSaveRequests.at(-1), { name: 'Plex', packageId: 'com.plexapp.android' });
+    assert.equal(exposed.availablePresets.value.some(p => p.package_id === 'com.plexapp.android'), false);
+    exposed.openEditApp(exposed.allApps.value.find(app => app.id === 'plex'));
+    assert.match(exposed.appFormIconURL.value, /^https:/);
+    assert.equal(exposed.appFormIconClass.value, 'mdi-plex');
     assert.deepEqual(exposed.configuredAppIds.value, ['youtube', 'netflix']);
     assert.deepEqual(exposed.orderedTvApps.value.map(row => row.app.id), ['youtube', 'netflix', 'plex']);
     exposed.openEditApp(exposed.allApps.value.find(app => app.id === 'youtube'));

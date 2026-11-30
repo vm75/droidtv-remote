@@ -5,6 +5,56 @@
 
 const { createApp, ref, computed, nextTick, onMounted, onUnmounted } = Vue;
 
+// Curated Android TV launch targets. Device/region variants remain editable.
+const launcherPresets = [
+    ["Apple TV","com.apple.atve.androidtv.appletv","mdi-apple","https://www.gstatic.com/marketing-cms/assets/images/f6/d5/d1d5c7774fa494396fef7d9e0e13/apple-tv-2x.webp=n-w416-h234-fcrop64=1,00000000ffffffff-rw"],
+    ["BBC iPlayer","bbc.iplayer.android","mdi-television-play"],
+    ["Crunchyroll","com.crunchyroll.crunchyroid","mdi-animation-play","https://d1oxlq5h9kq8q5.cloudfront.net/tvstore/contents/3202302030097/icon_198x198_20240729082452564.png"],
+    ["DAZN","com.dazn","mdi-basketball"],
+    ["Discovery+","com.discovery.discoveryplus.androidtv","mdi-television-play"],
+    ["Disney+","com.disney.disneyplus","mdi-movie-open","https://www.gstatic.com/marketing-cms/assets/images/e9/9d/5437b74f40fb8e567e2a176ebbe7/disney-2x.webp=n-w416-h234-fcrop64=1,00000000ffffffff-rw"],
+    ["Downloader","com.esaba.downloader","mdi-download"],
+    ["DroidTV Companion","io.github.vm75.droidtv.companion","mdi-remote-tv"],
+    ["Emby","tv.emby.embyatv","mdi-play-circle"],
+    ["ESPN","com.espn.score_center","mdi-basketball"],
+    ["Fandango at Home","com.vudu.air.DownloaderTablet","mdi-movie-open"],
+    ["Fubo","tv.fubo.mobile","mdi-television-play","https://www.gstatic.com/marketing-cms/assets/images/24/4b/6b8ac9344aaaad70ea32eff50d2e/fubotv.webp=n-w416-h234-fcrop64=1,00000000ffffffff-rw"],
+    ["Google Play Store","com.android.vending","mdi-google-play"],
+    ["Google TV Live","droidtv://launch?id=com.google.android.apps.tv.launcherx&data=https%3A%2F%2Ftv.google.com%2Fdestination%2Flive&install=none","mdi-television-guide"],
+    ["HBO Max","com.wbd.stream","mdi-movie-open","https://www.gstatic.com/marketing-cms/assets/images/c2/c5/9eb23b9f43d78250ed9f8114cb2c/max1.webp=n-w416-h234-fcrop64=1,00000000ffffffff-rw"],
+    ["Haystack News","com.haystack.android","mdi-newspaper"],
+    ["Hulu","com.hulu.livingroomplus","mdi-television-play","https://www.gstatic.com/marketing-cms/assets/images/91/fe/c92077a345549a1c1166f7f869c9/hulu-2x.webp=n-w416-h234-fcrop64=1,00000000ffffffff-rw"],
+    ["Jellyfin","org.jellyfin.androidtv","mdi-play-circle"],
+    ["Kodi","org.xbmc.kodi","mdi-kodi"],
+    ["MLB","com.bamnetworks.mobile.android.gameday","mdi-baseball"],
+    ["NBA","com.nbaimd.gametime.nba2011","mdi-basketball"],
+    ["Netflix","com.netflix.ninja","mdi-netflix","https://www.gstatic.com/marketing-cms/assets/images/3f/50/5bd5acfb41a19e578dce985e5328/netflix-2x.webp=n-w416-h234-fcrop64=1,00000000ffffffff-rw"],
+    ["NFL","com.gotv.nflgamecenter.us.lite","mdi-football"],
+    ["Paramount+","com.cbs.ott","mdi-movie-open","https://www.gstatic.com/marketing-cms/assets/images/14/5f/a697fd444f5982517837061d5080/paramount-2x.webp=n-w416-h234-fcrop64=1,00000000ffffffff-rw"],
+    ["Peacock","com.peacocktv.peacockandroid","mdi-television-play","https://www.gstatic.com/marketing-cms/assets/images/b1/03/d1be5b8541afbbbbfbb593729072/peacock-2x.webp=n-w416-h234-fcrop64=1,00000000ffffffff-rw"],
+    ["Philo","com.philo.philo.google","mdi-television-play","https://www.gstatic.com/marketing-cms/assets/images/8c/36/80fc1a92488c914e2079b097b687/philo.webp=n-w416-h234-fcrop64=1,00000000ffffffff-rw"],
+    ["Plex","com.plexapp.android","mdi-plex","https://d1oxlq5h9kq8q5.cloudfront.net/tvstore/contents/3201512006963/icon_198x198_20220526120536805.png"],
+    ["Pluto TV","tv.pluto.android","mdi-television-play","https://www.gstatic.com/marketing-cms/assets/images/25/e0/29273cca484f96c67e749722eb3e/plutotv-2.webp=n-w416-h234-fcrop64=1,00000000ffffffff-rw"],
+    ["Prime Video","com.amazon.amazonvideo.livingroom","mdi-movie-open","https://www.gstatic.com/marketing-cms/assets/images/af/a4/71d4057b4002b8932903483f0020/prime-video-2x.webp=n-w416-h234-fcrop64=1,00000000ffffffff-rw"],
+    ["Rakuten Viki","com.viki.android","mdi-television-play"],
+    ["Send Files to TV","com.yablio.sendfilestotv","mdi-file-send"],
+    ["Sling TV","com.sling","mdi-television-play","https://www.gstatic.com/marketing-cms/assets/images/dd/cc/bbf994164161957de747078be055/sling.webp=n-w416-h234-fcrop64=1,00000000ffffffff-rw"],
+    ["SmartTube","org.smarttube.stable","mdi-youtube"],
+    ["Spotify","com.spotify.tv.android","mdi-spotify","https://www.gstatic.com/marketing-cms/assets/images/2b/84/540066c748a59c2c0b115799943a/spotify-2x.webp=n-w416-h234-fcrop64=1,00000000ffffffff-rw"],
+    ["Steam Link","com.valvesoftware.steamlink","mdi-steam"],
+    ["Stremio","com.stremio.one","mdi-play-circle","https://d1oxlq5h9kq8q5.cloudfront.net/tvstore/contents/3202306031311/icon_198x198_20230608020926368.png"],
+    ["Tubi","com.tubitv","mdi-television-play","https://d1oxlq5h9kq8q5.cloudfront.net/tvstore/contents/3201504001965/icon_198x198_20240325061652171.png"],
+    ["Tubular","org.polymorphicshade.tubular","mdi-youtube"],
+    ["TuneIn","tunein.player","mdi-radio"],
+    ["Twitch","tv.twitch.android.app","mdi-twitch"],
+    ["VLC","org.videolan.vlc","mdi-vlc"],
+    ["YouTube","com.google.android.youtube.tv","mdi-youtube","https://www.gstatic.com/marketing-cms/assets/images/bd/ed/43f34a3d4450b51b0eec8edc90b8/youtube-2x.webp=n-w416-h234-fcrop64=1,00000000ffffffff-rw"],
+    ["YouTube Kids","com.google.android.youtube.tvkids","mdi-youtube"],
+    ["YouTube Music","com.google.android.youtube.tvmusic","mdi-music-circle"],
+    ["YouTube TV","com.google.android.youtube.tvunplugged","mdi-youtube-tv","https://www.gstatic.com/marketing-cms/assets/images/72/c9/170d3c04468696269ba9cc79aff7/youtubetv.webp=n-w416-h234-fcrop64=1,00000000ffffffff-rw"],
+    ["ZEE5","com.graymatrix.did","mdi-television-play"]
+].map(([name, package_id, icon_class, icon_url = '']) => ({ name, package_id, icon_class, icon_url }));
+
 createApp({
     setup() {
         // Reactive state
@@ -72,6 +122,40 @@ createApp({
         const appFormCompanion = ref(false);
         const appFormInstallURL = ref('');
         const appFormIconClass = ref('');
+        const appFormIconURL = ref('');
+        const appPreset = ref('custom');
+        const failedIcons = ref({});
+        const isWebIcon = value => /^https?:\/\//i.test(value || '');
+        const materialIcon = app => app.icon_class || (/^mdi-/.test(app.icon || '') ? app.icon : '');
+        const iconImage = app => {
+            const candidates = [
+                app.has_uploaded_icon ? app.icon : '',
+                app.icon_url || (isWebIcon(app.icon) ? app.icon : ''),
+                !app.has_uploaded_icon && /^icons\//.test(app.icon || '') ? app.icon : ''
+            ];
+            return candidates.find(src => src && !failedIcons.value[src]) || '';
+        };
+        const iconFailed = (app, event) => {
+            const src = event.target.getAttribute('src');
+            if (src && iconImage(app) === src) {
+                failedIcons.value = { ...failedIcons.value, [src]: true };
+            }
+        };
+        const simpleLaunchTarget = value => {
+            try {
+                const target = new URL(value);
+                if (target.protocol === 'droidtv:' && target.host === 'launch' &&
+                    target.searchParams.has('id') && !target.searchParams.has('activity') && !target.searchParams.has('data')) {
+                    return target.searchParams.get('id');
+                }
+            } catch (error) {
+                // Plain package ID.
+            }
+            return value;
+        };
+        const availablePresets = computed(() => launcherPresets.filter(preset =>
+            !allApps.value.some(app => simpleLaunchTarget(app.package_id) === preset.package_id)));
+
         const appIconFile = ref(null);
         const editingAppHasUploadedIcon = ref(false);
         const removeAppIcon = ref(false);
@@ -524,6 +608,8 @@ createApp({
             appFormCompanion.value = false;
             appFormInstallURL.value = '';
             appFormIconClass.value = '';
+            appFormIconURL.value = '';
+            appPreset.value = 'custom';
             appIconFile.value = null;
             editingAppHasUploadedIcon.value = false;
             removeAppIcon.value = false;
@@ -532,6 +618,17 @@ createApp({
         const openAddApp = () => {
             resetAppForm();
             showAppModal.value = true;
+        };
+
+        const chooseAppPreset = (target) => {
+            resetAppForm();
+            const preset = availablePresets.value.find(item => item.package_id === target);
+            if (!preset) return;
+            appPreset.value = target;
+            appFormName.value = preset.name;
+            appFormPackageId.value = preset.package_id;
+            appFormIconClass.value = preset.icon_class;
+            appFormIconURL.value = preset.icon_url;
         };
 
         const openEditApp = (app) => {
@@ -552,7 +649,9 @@ createApp({
             } catch (error) {
                 // Ordinary package IDs are not URLs.
             }
-            appFormIconClass.value = app.icon_class || (app.has_uploaded_icon ? '' : (app.icon || ''));
+            appFormIconClass.value = materialIcon(app);
+            appFormIconURL.value = app.icon_url || (isWebIcon(app.icon) ? app.icon : '');
+            appPreset.value = 'custom';
             appIconFile.value = null;
             editingAppHasUploadedIcon.value = Boolean(app.has_uploaded_icon);
             removeAppIcon.value = false;
@@ -597,6 +696,7 @@ createApp({
             formData.append('name', name);
             formData.append('package_id', packageId);
             formData.append('icon_class', appFormIconClass.value.trim());
+            formData.append('icon_url', appFormIconURL.value.trim());
             if (appIconFile.value) formData.append('icon_file', appIconFile.value);
             if (removeAppIcon.value && !appIconFile.value) {
                 formData.append('remove_icon', 'true');
@@ -613,6 +713,7 @@ createApp({
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || 'Failed to save app launcher');
                 showAppModal.value = false;
+                failedIcons.value = {};
                 resetAppForm();
                 await Promise.all([loadApps(), refreshTvs()]);
                 if (selectedTvId.value) await checkStatus();
@@ -1313,6 +1414,13 @@ createApp({
             appFormCompanion,
             appFormInstallURL,
             appFormIconClass,
+            appFormIconURL,
+            appPreset,
+            availablePresets,
+            chooseAppPreset,
+            iconImage,
+            iconFailed,
+            materialIcon,
             appIconFile,
             editingAppHasUploadedIcon,
             removeAppIcon,
