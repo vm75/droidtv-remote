@@ -30,7 +30,7 @@ The endpoint is stateless. It accepts JSON-RPC requests over HTTP `POST`, MCP no
 | `submit_pairing_code` | Submit the TV pairing code |
 | `send_key` | Send an Android key code |
 | `send_text` | Send IME text and optional Enter |
-| `launch_app` | Launch an enabled package or app link |
+| `launch_app` | Launch an enabled package through DroidTV Companion or send an explicit app link |
 | `next_event` | Long-poll the next TV-scoped IME event |
 
 ## Example initialization
@@ -67,7 +67,9 @@ The endpoint is stateless. It accepts JSON-RPC requests over HTTP `POST`, MCP no
 
 Tool results include both JSON text content and `structuredContent`. Operational errors are returned as MCP tool errors rather than HTTP errors.
 
-## Uploaded icons
+## Launcher icons
+
+`add_app` and `update_app` also accept `icon_url` (HTTP(S), no credentials) and `icon_class` (Material Design Icons). Set `icon_url` to an empty string to clear it, or omit it to retain the saved URL. The returned `icon` is the preferred icon: upload, web URL, then Material class. The separate `icon_url` and `icon_class` fields preserve fallback choices.
 
 `add_app` and `update_app` accept `icon_base64` and `icon_content_type`. Supported types and limits match REST uploads: PNG, JPEG, WebP, or GIF, up to 2 MB, with file-signature validation.
 

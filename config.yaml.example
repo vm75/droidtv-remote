@@ -3,5 +3,9 @@
 # HTTP port for the PWA and API
 server_port: 7503
 
+# Optional URL displayed as a QR code on the companion (reverse proxy/subpath).
+# Leave empty to use the server's LAN address and effective HTTP port.
+public_url: ""
+
 # Add TVs and manage the common app-launcher library from the PWA.
 # Existing tv_ip, tv_name, and apps values are migrated automatically once.

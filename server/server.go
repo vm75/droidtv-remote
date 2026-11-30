@@ -11,6 +11,7 @@ import (
 	"log"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -36,9 +37,12 @@ type TVState struct {
 	pairing            bool
 	running            bool
 	cancel             context.CancelFunc
+	workerDone         chan struct{}
 	pairCode           chan string
 	lastClientActivity time.Time
 	activeClients      int
+	companionSyncKey   string
+	syncInFlight       bool
 }
 
 type Event struct {
@@ -76,6 +80,8 @@ type Server struct {
 	mux               *http.ServeMux
 	eventTimeout      time.Duration
 	inactivityTimeout time.Duration
+	companionMu       sync.Mutex
+	companionRequests map[string]*companionRequest
 }
 
 func NewServer(root, version string) (*Server, error) {
@@ -107,6 +113,8 @@ func (s *Server) loadApps() error {
 		name, _ := row["name"].(string)
 		pkg, _ := row["package_id"].(string)
 		icon, _ := row["icon"].(string)
+		iconURL, _ := row["icon_url"].(string)
+		icon, iconURL = normalizeStoredIcons(icon, iconURL)
 		iconFile, _ := row["icon_file"].(string)
 		if !validID(id) || strings.TrimSpace(name) == "" || strings.TrimSpace(pkg) == "" {
 			continue
@@ -114,7 +122,7 @@ func (s *Server) loadApps() error {
 		if !validIconFilename(iconFile) {
 			iconFile = ""
 		}
-		s.apps[id] = &App{ID: id, Name: name, PackageID: pkg, Icon: icon, IconFile: iconFile}
+		s.apps[id] = &App{ID: id, Name: name, PackageID: pkg, Icon: icon, IconURL: iconURL, IconFile: iconFile}
 		s.appOrder = append(s.appOrder, id)
 	}
 	if !exists {
@@ -127,7 +135,8 @@ func (s *Server) loadApps() error {
 			for n := 1; s.apps[id] != nil; n++ {
 				id = legacyID(fmt.Sprintf("%s:%s:%d", legacy.PackageID, legacy.Name, n))
 			}
-			a := &App{ID: id, Name: legacy.Name, PackageID: legacy.PackageID, Icon: legacy.Icon}
+			icon, iconURL := normalizeStoredIcons(legacy.Icon, legacy.IconURL)
+			a := &App{ID: id, Name: legacy.Name, PackageID: legacy.PackageID, Icon: icon, IconURL: iconURL}
 			s.apps[id] = a
 			s.appOrder = append(s.appOrder, id)
 		}
@@ -258,10 +267,13 @@ func (s *Server) resolveTV(id string) string {
 
 func (s *Server) appJSON(a *App) AppJSON {
 	icon := a.Icon
+	if a.IconURL != "" {
+		icon = a.IconURL
+	}
 	if a.IconFile != "" {
 		icon = "icons/" + a.IconFile
 	}
-	return AppJSON{ID: a.ID, Name: a.Name, PackageID: a.PackageID, Icon: icon, IconClass: a.Icon, HasUploadedIcon: a.IconFile != ""}
+	return AppJSON{ID: a.ID, Name: a.Name, PackageID: a.PackageID, Icon: icon, IconClass: a.Icon, IconURL: a.IconURL, HasUploadedIcon: a.IconFile != ""}
 }
 func (s *Server) appsForTV(id string) []AppJSON {
 	s.mu.RLock()
@@ -341,16 +353,29 @@ func (s *Server) startConnection(id string) string {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.remote != nil {
+		go s.syncCompanionSettings(context.Background(), id, st, st.remote)
 		return "connected"
 	}
 	if st.running || st.connecting || st.pairing {
 		return "already_in_progress"
 	}
+	if st.workerDone != nil {
+		select {
+		case <-st.workerDone:
+		default:
+			return "already_in_progress"
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	st.cancel = cancel
 	st.running = true
 	st.connecting = true
-	go s.initialConnect(ctx, id, st)
+	done := make(chan struct{})
+	st.workerDone = done
+	go func() {
+		defer close(done)
+		s.initialConnect(ctx, id, st)
+	}()
 	return "connecting"
 }
 
@@ -366,10 +391,14 @@ func (s *Server) initialConnect(ctx context.Context, id string, st *TVState) {
 		st.mu.Unlock()
 		return
 	}
+	go s.syncCompanionSettings(ctx, id, st, remote)
 	s.monitor(ctx, id, st, remote)
 }
 
 func (s *Server) initializeTV(ctx context.Context, id string, st *TVState) (*Remote, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	s.mu.RLock()
 	tv := s.tvs[id]
 	var host string
@@ -489,17 +518,16 @@ func (s *Server) monitor(ctx context.Context, id string, st *TVState, remote *Re
 	st.connecting = false
 	st.mu.Unlock()
 
-	select {
-	case <-time.After(5 * time.Second):
-	case <-ctx.Done():
-		st.mu.Lock()
-		st.running = false
-		st.mu.Unlock()
-		return
-	}
-
+	remote.Close()
+	// Try once immediately; back off only if the TV is still unavailable.
 	retries := 0
 	for {
+		if ctx.Err() != nil {
+			st.mu.Lock()
+			st.running = false
+			st.mu.Unlock()
+			return
+		}
 		st.mu.Lock()
 		inactive := st.activeClients == 0 && !st.lastClientActivity.IsZero() && time.Since(st.lastClientActivity) >= timeout
 		st.mu.Unlock()
@@ -564,7 +592,13 @@ func (s *Server) disconnect(id string) {
 	st.pairing = false
 	st.running = false
 	st.pairCode = nil
+	done := st.workerDone
 	st.mu.Unlock()
+	// A cancelled worker may still be writing certificates. Wait without
+	// holding either mutex before forgetting the TV or removing its data.
+	if done != nil {
+		<-done
+	}
 }
 
 func (s *Server) broadcast(event Event) {
@@ -640,6 +674,11 @@ func decodeJSON(r *http.Request, v any) error {
 func (s *Server) routes() {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/status", s.handleStatus)
+	m.HandleFunc("GET /api/admin/config", s.handleAdminConfig)
+	m.HandleFunc("PUT /api/admin/config", s.handleAdminConfig)
+	m.HandleFunc("POST /api/admin/companion", s.handleCompanionRequest)
+	m.HandleFunc("POST /api/companion/report", s.handleCompanionReport)
+	m.HandleFunc("GET /api/companion/challenge", s.handleCompanionChallenge)
 	m.HandleFunc("GET /api/tvs", s.handleTVs)
 	m.HandleFunc("POST /api/tvs", s.handleAddTV)
 	m.HandleFunc("DELETE /api/tvs/{tv_id}", s.handleForgetTV)
@@ -879,11 +918,11 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
 }
 
 type appForm struct {
-	Name, PackageID, IconClass     string
-	NameSet, PackageIDSet, IconSet bool
-	RemoveIcon                     bool
-	IconType                       string
-	IconData                       []byte
+	Name, PackageID, IconClass, IconURL        string
+	NameSet, PackageIDSet, IconSet, IconURLSet bool
+	RemoveIcon                                 bool
+	IconType                                   string
+	IconData                                   []byte
 }
 
 func readLimitedFile(f multipart.File) ([]byte, error) {
@@ -906,6 +945,9 @@ func readAppForm(r *http.Request) (appForm, error) {
 		if x, ok := v["icon_class"].(string); ok {
 			out.IconClass, out.IconSet = x, true
 		}
+		if x, ok := v["icon_url"].(string); ok {
+			out.IconURL, out.IconURLSet = x, true
+		}
 		out.RemoveIcon = fmt.Sprint(v["remove_icon"]) == "true"
 		return out, nil
 	}
@@ -916,6 +958,7 @@ func readAppForm(r *http.Request) (appForm, error) {
 		out.Name, out.NameSet = r.FormValue("name"), r.MultipartForm.Value["name"] != nil
 		out.PackageID, out.PackageIDSet = r.FormValue("package_id"), r.MultipartForm.Value["package_id"] != nil
 		out.IconClass, out.IconSet = r.FormValue("icon_class"), r.MultipartForm.Value["icon_class"] != nil
+		out.IconURL, out.IconURLSet = r.FormValue("icon_url"), r.MultipartForm.Value["icon_url"] != nil
 		out.RemoveIcon = strings.EqualFold(r.FormValue("remove_icon"), "true")
 		f, h, err := r.FormFile("icon_file")
 		if err == nil {
@@ -937,6 +980,7 @@ func readAppForm(r *http.Request) (appForm, error) {
 	out.Name, out.NameSet = r.FormValue("name"), r.Form.Has("name")
 	out.PackageID, out.PackageIDSet = r.FormValue("package_id"), r.Form.Has("package_id")
 	out.IconClass, out.IconSet = r.FormValue("icon_class"), r.Form.Has("icon_class")
+	out.IconURL, out.IconURLSet = r.FormValue("icon_url"), r.Form.Has("icon_url")
 	out.RemoveIcon = strings.EqualFold(r.FormValue("remove_icon"), "true")
 	return out, nil
 }
@@ -944,14 +988,44 @@ func validateApp(name, pkg, icon string) error {
 	if strings.TrimSpace(name) == "" || len(name) > 100 {
 		return errors.New("App name is required (100 characters maximum)")
 	}
-	if strings.TrimSpace(pkg) == "" || len(pkg) > 255 || strings.IndexFunc(pkg, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' }) >= 0 {
+	if strings.TrimSpace(pkg) == "" || len(pkg) > 2048 || (!strings.HasPrefix(pkg, "droidtv://launch?") && len(pkg) > 255) || strings.IndexFunc(pkg, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' }) >= 0 {
 		return errors.New("A valid Android package ID is required")
+	}
+	if _, err := appLinkMessage(pkg); err != nil {
+		return err
 	}
 	if icon != "" && !regexp.MustCompile(`^mdi-[A-Za-z0-9-]{1,90}$`).MatchString(icon) {
 		return errors.New("Material icon class must start with mdi- and contain only letters, numbers, or dashes")
 	}
 	return nil
 }
+
+// Icon URLs are loaded by the browser, never fetched by the server.
+func validateIconURL(value string) error {
+	if value == "" {
+		return nil
+	}
+	u, err := url.Parse(value)
+	if err != nil || len(value) > 2048 || u.Hostname() == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Opaque != "" {
+		return errors.New("Icon URL must be an HTTP(S) URL without credentials (2048 characters maximum)")
+	}
+	return nil
+}
+
+// Older hand-edited YAML may contain an image URL in the icon field.
+func normalizeStoredIcons(icon, iconURL string) (string, string) {
+	if validateIconURL(iconURL) != nil {
+		iconURL = ""
+	}
+	if icon != "" && validateIconURL(icon) == nil {
+		if iconURL == "" {
+			iconURL = icon
+		}
+		icon = ""
+	}
+	return icon, iconURL
+}
+
 func validateIcon(contentType string, b []byte) (string, error) {
 	if len(b) == 0 {
 		return "", errors.New("Uploaded icon is empty")
@@ -1001,6 +1075,10 @@ func (s *Server) addApp(f appForm) (AppJSON, int, error) {
 	f.Name = strings.TrimSpace(f.Name)
 	f.PackageID = strings.TrimSpace(f.PackageID)
 	f.IconClass = strings.TrimSpace(f.IconClass)
+	f.IconURL = strings.TrimSpace(f.IconURL)
+	if err := validateIconURL(f.IconURL); err != nil {
+		return AppJSON{}, 400, err
+	}
 	if err := validateApp(f.Name, f.PackageID, f.IconClass); err != nil {
 		return AppJSON{}, 400, err
 	}
@@ -1015,7 +1093,7 @@ func (s *Server) addApp(f appForm) (AppJSON, int, error) {
 	if err != nil {
 		return AppJSON{}, http.StatusInternalServerError, err
 	}
-	a := &App{ID: id, Name: f.Name, PackageID: f.PackageID, Icon: f.IconClass}
+	a := &App{ID: id, Name: f.Name, PackageID: f.PackageID, Icon: f.IconClass, IconURL: f.IconURL}
 	if len(f.IconData) > 0 {
 		ext, err := validateIcon(f.IconType, f.IconData)
 		if err != nil {
@@ -1066,6 +1144,13 @@ func (s *Server) updateApp(id string, f appForm) (AppJSON, int, error) {
 	if f.IconSet {
 		icon = strings.TrimSpace(f.IconClass)
 	}
+	iconURL := a.IconURL
+	if f.IconURLSet {
+		iconURL = strings.TrimSpace(f.IconURL)
+	}
+	if err := validateIconURL(iconURL); err != nil {
+		return AppJSON{}, 400, err
+	}
 	if err := validateApp(name, pkg, icon); err != nil {
 		return AppJSON{}, 400, err
 	}
@@ -1075,11 +1160,6 @@ func (s *Server) updateApp(id string, f appForm) (AppJSON, int, error) {
 		}
 	}
 	old := a.IconFile
-	a.Name = name
-	a.PackageID = pkg
-	if f.IconSet {
-		a.Icon = icon
-	}
 	if len(f.IconData) > 0 {
 		ext, err := validateIcon(f.IconType, f.IconData)
 		if err != nil {
@@ -1099,6 +1179,7 @@ func (s *Server) updateApp(id string, f appForm) (AppJSON, int, error) {
 		}
 		a.IconFile = ""
 	}
+	a.Name, a.PackageID, a.Icon, a.IconURL = name, pkg, icon, iconURL
 	if err := s.saveAppsLocked(); err != nil {
 		return AppJSON{}, 500, err
 	}
