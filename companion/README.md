@@ -14,7 +14,7 @@ Open the companion from the TV's app list for the branded QR screen. Download th
 
 ## Configure
 
-In the PWA add/edit launcher dialog, enter the exact package, select **Use DroidTV Companion**, and optionally set an install URL. Existing launchers are unchanged until edited. Per-TV app availability should be used to avoid sending companion URIs to TVs without the APK.
+In the PWA add/edit launcher dialog, enter the exact package and optionally set an install URL. All plain package IDs automatically use the companion, including existing saved package IDs. Explicit native deep links remain direct; legacy market launch links must be replaced with the package ID. Install the companion on every TV using package-ID launchers.
 
 Examples (values for the existing package_id field):
 
@@ -34,7 +34,7 @@ Advanced target: `droidtv://launch?id=PACKAGE&activity=FULL_ACTIVITY_NAME&instal
 
 The optional URL-encoded `data` parameter selects a package-targeted ACTION_VIEW instead of the normal ACTION_MAIN/package launcher. It accepts HTTP(S) URLs without credentials; `activity` may optionally select an exported component in that package. A failed deep link displays a toast rather than opening a browser, downloader, normal launcher or install page. The existing install fallback remains unchanged for launches without data.
 
-For the Google TV Live tab, enter this raw target in **Package ID / URL**, leaving **Use DroidTV Companion** unchecked:
+For the Google TV Live tab, enter this raw target in **Package ID / URL**:
 
 ```
 droidtv://launch?id=com.google.android.apps.tv.launcherx&data=https%3A%2F%2Ftv.google.com%2Fdestination%2Flive&install=none

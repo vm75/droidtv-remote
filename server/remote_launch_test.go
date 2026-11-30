@@ -12,9 +12,12 @@ import (
 
 func TestAppLinkMessage(t *testing.T) {
 	for _, tc := range []struct{ input, want string }{
-		{"com.netflix.ninja", "netflix://"},
+		{"com.netflix.ninja", "droidtv://launch?id=com.netflix.ninja"},
 		{"netflix://", "netflix://"},
-		{"org.example.app", "market://launch?id=org.example.app"},
+		{"org.example.app", "droidtv://launch?id=org.example.app"},
+		{"com.google.android.youtube.tv", "droidtv://launch?id=com.google.android.youtube.tv"},
+		{"droidtv://launch?id=org.example.app&install=none", "droidtv://launch?id=org.example.app&install=none"},
+		{"market://details?id=org.example.app", "market://details?id=org.example.app"},
 		{"droidtv://launch?id=org.example.app", "droidtv://launch?id=org.example.app"},
 	} {
 		input, want := tc.input, tc.want
@@ -26,8 +29,13 @@ func TestAppLinkMessage(t *testing.T) {
 			t.Errorf("unexpected app link message for %q: %x", input, payload)
 		}
 	}
-	if _, err := appLinkMessage("%invalid"); err == nil {
-		t.Fatal("malformed link accepted")
+	for _, target := range []string{"%invalid", "not-a-package", "market://launch?id=org.example.app", "MARKET://LAUNCH?id=org.example.app"} {
+		if _, err := appLinkMessage(target); err == nil {
+			t.Errorf("unsupported target accepted: %q", target)
+		}
+		if err := validateApp("Example", target, ""); err == nil {
+			t.Errorf("unsupported target can be saved: %q", target)
+		}
 	}
 }
 

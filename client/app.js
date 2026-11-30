@@ -69,7 +69,7 @@ createApp({
         const editingAppId = ref('');
         const appFormName = ref('');
         const appFormPackageId = ref('');
-        const appFormCompanion = ref(false);
+        const appFormCompanion = computed(() => /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(appFormPackageId.value.trim()));
         const appFormInstallURL = ref('');
         const appFormIconClass = ref('');
         const appIconFile = ref(null);
@@ -498,7 +498,6 @@ createApp({
             editingAppId.value = '';
             appFormName.value = '';
             appFormPackageId.value = '';
-            appFormCompanion.value = false;
             appFormInstallURL.value = '';
             appFormIconClass.value = '';
             appIconFile.value = null;
@@ -515,7 +514,6 @@ createApp({
             editingAppId.value = app.id;
             appFormName.value = app.name;
             appFormPackageId.value = app.package_id;
-            appFormCompanion.value = false;
             appFormInstallURL.value = '';
             try {
                 const target = new URL(app.package_id);
@@ -524,7 +522,6 @@ createApp({
                     target.searchParams.has('id') && !target.searchParams.has('activity') && !target.searchParams.has('data')) {
                     appFormPackageId.value = target.searchParams.get('id');
                     appFormInstallURL.value = target.searchParams.get('install') || '';
-                    appFormCompanion.value = true;
                 }
             } catch (error) {
                 // Ordinary package IDs are not URLs.
@@ -549,10 +546,6 @@ createApp({
                 return;
             }
             if (appFormCompanion.value) {
-                if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(packageId)) {
-                    showError('Enter the exact installed Android package ID');
-                    return;
-                }
                 const install = appFormInstallURL.value.trim();
                 if (install && install !== 'none') {
                     try {
@@ -566,8 +559,9 @@ createApp({
                         return;
                     }
                 }
-                packageId = 'droidtv://launch?id=' + encodeURIComponent(packageId) +
-                    (install ? '&install=' + encodeURIComponent(install) : '');
+                // Plain package IDs are routed through the companion by the server.
+                if (install) packageId = 'droidtv://launch?id=' + encodeURIComponent(packageId) +
+                    '&install=' + encodeURIComponent(install);
             }
             savingApp.value = true;
             const formData = new FormData();

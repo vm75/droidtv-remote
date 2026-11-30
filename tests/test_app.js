@@ -216,6 +216,7 @@ mountedCallbacks[0]();
     exposed.openAddApp();
     exposed.appFormName.value = 'Plex';
     exposed.appFormPackageId.value = 'com.plexapp.android';
+    assert.equal(exposed.appFormCompanion.value, true);
     await exposed.saveApp();
     assert.deepEqual(appSaveRequests.at(-1), { name: 'Plex', packageId: 'com.plexapp.android' });
     assert.deepEqual(exposed.configuredAppIds.value, ['youtube', 'netflix']);
@@ -248,6 +249,20 @@ mountedCallbacks[0]();
     assert.equal(exposed.pendingTvCount.value, 0);
     assert.equal(exposed.moveAppDown, undefined);
     assert.equal(exposed.saveAppOrder, undefined);
+
+    // Package launch uses the companion by default; an explicit install
+    // option is encoded, and a native deep link remains unchanged.
+    exposed.openEditApp(exposed.allApps.value.find(app => app.id === 'youtube'));
+    assert.equal(exposed.appFormCompanion.value, true);
+    exposed.appFormInstallURL.value = 'none';
+    await exposed.saveApp();
+    assert.equal(appSaveRequests.at(-1).packageId, 'droidtv://launch?id=com.google.android.youtube.tv&install=none');
+    exposed.openEditApp(exposed.allApps.value.find(app => app.id === 'youtube'));
+    assert.equal(exposed.appFormInstallURL.value, 'none');
+    exposed.appFormPackageId.value = 'netflix://';
+    assert.equal(exposed.appFormCompanion.value, false);
+    await exposed.saveApp();
+    assert.equal(appSaveRequests.at(-1).packageId, 'netflix://');
 
     // Raw deep links must survive editing without losing the data parameter.
     const liveLink = 'droidtv://launch?id=com.google.android.apps.tv.launcherx&data=https%3A%2F%2Ftv.google.com%2Fdestination%2Flive&install=none';

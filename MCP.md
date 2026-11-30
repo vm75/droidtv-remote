@@ -30,7 +30,7 @@ The endpoint is stateless. It accepts JSON-RPC requests over HTTP `POST`, MCP no
 | `submit_pairing_code` | Submit the TV pairing code |
 | `send_key` | Send an Android key code |
 | `send_text` | Send IME text and optional Enter |
-| `launch_app` | Launch an enabled package or app link |
+| `launch_app` | Launch an enabled package through DroidTV Companion or send an explicit app link |
 | `next_event` | Long-poll the next TV-scoped IME event |
 
 ## Example initialization
