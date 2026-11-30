@@ -50,8 +50,6 @@ type Remote struct {
 	closed       chan struct{}
 	once         sync.Once
 	onEvent      remoteEvent
-	companionMu  sync.Mutex
-	companionRun *companionFlight
 }
 
 func ensureCertificate(certPath, keyPath string) (tls.Certificate, bool, error) {

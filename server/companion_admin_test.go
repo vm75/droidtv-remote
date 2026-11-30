@@ -1,14 +1,12 @@
 package main
 
 import (
-	"context"
 	"crypto"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -16,7 +14,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestAdminURLPersistence(t *testing.T) {
@@ -132,9 +129,6 @@ func TestCompanionChallenge(t *testing.T) {
 	if err != nil || result["signature"] != expected {
 		t.Fatal("incorrect signed challenge")
 	}
-	if !s.companionRequests[token].challengeSeen.Load() {
-		t.Fatal("valid challenge did not record companion presence")
-	}
 	delete(s.companionRequests, token)
 	if send("192.168.1.4", token).Code != 403 {
 		t.Fatal("expired challenge accepted")
@@ -195,62 +189,5 @@ func TestClaimCompanionSync(t *testing.T) {
 	other := &TVState{remote: remote}
 	if !other.claimCompanionSync(remote, lan, lan) {
 		t.Fatal("another TV could not claim its own settings sync")
-	}
-}
-
-func TestWaitCompanionReport(t *testing.T) {
-	pending := &companionRequest{result: make(chan json.RawMessage, 1)}
-	if _, status, err := waitCompanionReport(context.Background(), pending, time.Millisecond); status != 504 || !errors.Is(err, errCompanionNoResponse) {
-		t.Fatalf("no response: %d %v", status, err)
-	}
-	pending.challengeSeen.Store(true)
-	if _, status, err := waitCompanionReport(context.Background(), pending, time.Millisecond); status != 504 || !errors.Is(err, errCompanionIncomplete) {
-		t.Fatalf("partial response: %d %v", status, err)
-	}
-	pending.result <- json.RawMessage(`{"mode":"qr"}`)
-	if report, status, err := waitCompanionReport(context.Background(), pending, time.Second); status != 200 || err != nil || string(report) != `{"mode":"qr"}` {
-		t.Fatalf("report: %s %d %v", report, status, err)
-	}
-}
-
-func TestCompanionFlightSharesQR(t *testing.T) {
-	remote := &Remote{}
-	lan, display := "http://192.168.1.20:7503/", "https://example.org/remote/"
-	first, owner, err := remote.claimCompanionFlight("qr", lan, display)
-	if err != nil || !owner {
-		t.Fatalf("first QR: owner=%v err=%v", owner, err)
-	}
-	second, owner, err := remote.claimCompanionFlight("qr", lan, display)
-	if err != nil || owner || second != first {
-		t.Fatalf("duplicate QR did not join: owner=%v err=%v", owner, err)
-	}
-	if _, _, err := remote.claimCompanionFlight("diagnostics", lan, display); err == nil {
-		t.Fatal("allowed overlapping diagnostics")
-	}
-	if _, _, err := remote.claimCompanionFlight("qr", lan, lan); err == nil {
-		t.Fatal("joined different settings")
-	}
-	other, owner, err := (&Remote{}).claimCompanionFlight("qr", lan, display)
-	if err != nil || !owner || other == first {
-		t.Fatal("another TV did not get its own flight")
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, code, err := second.wait(ctx); code != 408 || !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled waiter: %d %v", code, err)
-	}
-	// A cancelled waiter must not discard the original trust request.
-	report := json.RawMessage(`{"mode":"qr"}`)
-	remote.finishCompanionFlight(first, report, 200, nil)
-	if got, code, err := second.wait(context.Background()); code != 200 || err != nil || string(got) != string(report) {
-		t.Fatalf("shared result: %s %d %v", got, code, err)
-	}
-	next, owner, err := remote.claimCompanionFlight("qr", lan, display)
-	if err != nil || !owner || next == first {
-		t.Fatal("completed flight was not released")
-	}
-	remote.finishCompanionFlight(next, nil, 504, errCompanionNoResponse)
-	if _, code, err := next.wait(context.Background()); code != 504 || !errors.Is(err, errCompanionNoResponse) {
-		t.Fatalf("shared error: %d %v", code, err)
 	}
 }

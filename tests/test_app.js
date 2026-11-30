@@ -15,9 +15,8 @@ const tvAppRequests = [];
 const appSaveRequests = [];
 const keyRequests = [];
 const appDeleteRequests = [];
-const apkRequests = [];
-let apkError = false;
-let apkOpened = 'companion';
+const companionActions = [];
+let companionActionError = false;
 const mockApps = [
     { id: 'youtube', name: 'YouTube', package_id: 'com.google.android.youtube.tv', icon: 'mdi-youtube' },
     { id: 'netflix', name: 'Netflix', package_id: 'com.netflix.ninja', icon: 'mdi-netflix' }
@@ -83,9 +82,9 @@ global.fetch = async (url, options = {}) => {
     }
     if (url === 'api/admin/companion') {
         const payload = JSON.parse(options.body);
-        if (payload.mode === 'apk') {
-            apkRequests.push(payload);
-            return apkError ? response({ error: 'Connect to the selected TV first' }, 409) : response({ status: 'sent', opened: apkOpened });
+        if (payload.mode === 'open' || payload.mode === 'apk') {
+            companionActions.push(payload);
+            return companionActionError ? response({ error: 'Connect to the selected TV first' }, 409) : response({ status: 'sent' });
         }
         assert.deepEqual(payload, { tv_id: 'living', mode: 'diagnostics' });
         return { ok: true, blob: async () => new Blob(['{"mode":"diagnostics"}'], { type: 'application/json' }) };
@@ -197,19 +196,21 @@ mountedCallbacks[0]();
     await exposed.downloadDiagnostics();
     assert.equal(downloaded, true);
     assert.match(exposed.adminStatus.value, /Diagnostics downloaded/);
-    await exposed.openCompanionAPK();
-    assert.deepEqual(apkRequests.at(-1), { tv_id: 'living', mode: 'apk' });
-    assert.match(exposed.adminStatus.value, /Companion responded/);
-    apkOpened = 'apk';
-    await exposed.openCompanionAPK();
+    await exposed.launchCompanionAction('open');
+    assert.deepEqual(companionActions, [{ tv_id: 'living', mode: 'open' }]);
+    assert.match(exposed.adminStatus.value, /Companion launch request sent/);
+    await exposed.launchCompanionAction('apk');
+    assert.deepEqual(companionActions, [{ tv_id: 'living', mode: 'open' }, { tv_id: 'living', mode: 'apk' }]);
     assert.match(exposed.adminStatus.value, /APK URL sent/);
     exposed.selectConfiguredTv('bedroom');
-    apkError = true;
-    await exposed.openCompanionAPK();
-    assert.deepEqual(apkRequests.at(-1), { tv_id: 'bedroom', mode: 'apk' });
-    assert.match(exposed.adminStatus.value, /Connect to the selected TV first/);
-    assert.equal(exposed.companionBusy.value, '');
-    apkError = false;
+    companionActionError = true;
+    for (const mode of ['open', 'apk']) {
+        await exposed.launchCompanionAction(mode);
+        assert.deepEqual(companionActions.at(-1), { tv_id: 'bedroom', mode });
+        assert.match(exposed.adminStatus.value, /Connect to the selected TV first/);
+        assert.equal(exposed.companionBusy.value, '');
+    }
+    companionActionError = false;
     exposed.selectConfiguredTv('living');
     assert.equal(exposed.currentView.value, 'apps');
     assert.equal(exposed.allApps.value.length, 2);

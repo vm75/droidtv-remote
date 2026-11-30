@@ -434,21 +434,22 @@ createApp({
             }
         };
 
-        const openCompanionAPK = async () => {
+        const launchCompanionAction = async (mode) => {
             if (!configuredTvId.value || companionBusy.value || savingAdmin.value) return;
-            companionBusy.value = 'apk';
-            adminStatus.value = 'Opening companion. Approve any current trust prompt on the TV; if no response arrives, the APK download will be tried.';
+            companionBusy.value = mode;
+            const install = mode === 'apk';
+            adminStatus.value = install ? 'Finding the latest published companion APK...' : 'Opening companion app...';
             try {
                 const response = await fetch('api/admin/companion', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ tv_id: configuredTvId.value, mode: 'apk' })
+                    body: JSON.stringify({ tv_id: configuredTvId.value, mode })
                 });
                 const data = await response.json();
-                if (!response.ok) throw new Error(data.error || 'Could not open companion APK URL');
-                adminStatus.value = data.opened === 'companion'
-                    ? 'Companion responded. Check the update options on the TV.'
-                    : 'No companion response. APK URL sent to the TV; follow its download and install prompts.';
+                if (!response.ok) throw new Error(data.error || 'Could not send companion request');
+                adminStatus.value = install
+                    ? 'APK URL sent to the TV. Follow its download and install prompts.'
+                    : 'Companion launch request sent to the TV.';
             } catch (error) {
                 adminStatus.value = error.message;
             } finally {
@@ -1297,7 +1298,7 @@ createApp({
             companionBusy,
             saveAdmin,
             downloadDiagnostics,
-            openCompanionAPK,
+            launchCompanionAction,
             configuredTvId,
             configuredAppIds,
             orderedTvApps,

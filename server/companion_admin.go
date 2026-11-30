@@ -16,68 +16,16 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 )
 
-const (
-	companionReportLimit  = 2 * 1024 * 1024
-	companionProbeTimeout = 45 * time.Second
-)
-
-var (
-	errCompanionNoResponse = errors.New("No companion response. Install the latest APK, check LAN access, and approve first-time trust if prompted")
-	errCompanionIncomplete = errors.New("Companion responded but did not finish connecting. Check the TV and try again")
-)
+const companionReportLimit = 2 * 1024 * 1024
 
 type companionRequest struct {
-	peer          net.IP
-	mode          string
-	cert          tls.Certificate
-	result        chan json.RawMessage
-	challengeSeen atomic.Bool
-}
-
-// Only one companion request can be active on a remote connection: the
-// Android activity ignores new requests while processing or asking for trust.
-// QR callers with the same settings share the original token and its result.
-type companionFlight struct {
-	mode, lan, display string
-	done               chan struct{}
-	report             json.RawMessage
-	status             int
-	err                error
-}
-
-func (r *Remote) claimCompanionFlight(mode, lan, display string) (*companionFlight, bool, error) {
-	r.companionMu.Lock()
-	defer r.companionMu.Unlock()
-	if f := r.companionRun; f != nil {
-		if mode == "qr" && f.mode == mode && f.lan == lan && f.display == display {
-			return f, false, nil
-		}
-		return nil, false, errors.New("Another companion request is active. Approve trust on the TV or wait for it to finish")
-	}
-	f := &companionFlight{mode: mode, lan: lan, display: display, done: make(chan struct{})}
-	r.companionRun = f
-	return f, true, nil
-}
-
-func (r *Remote) finishCompanionFlight(f *companionFlight, report json.RawMessage, status int, err error) {
-	r.companionMu.Lock()
-	defer r.companionMu.Unlock()
-	f.report, f.status, f.err = report, status, err
-	r.companionRun = nil
-	close(f.done)
-}
-
-func (f *companionFlight) wait(ctx context.Context) (json.RawMessage, int, error) {
-	select {
-	case <-f.done:
-		return f.report, f.status, f.err
-	case <-ctx.Done():
-		return nil, 408, ctx.Err()
-	}
+	peer   net.IP
+	mode   string
+	cert   tls.Certificate
+	result chan json.RawMessage
 }
 
 func normalizePublicURL(value string) (string, error) {
@@ -168,8 +116,8 @@ func (s *Server) handleCompanionRequest(w http.ResponseWriter, r *http.Request) 
 		TVID string `json:"tv_id"`
 		Mode string `json:"mode"`
 	}
-	if err := decodeJSON(r, &in); err != nil || (in.Mode != "qr" && in.Mode != "diagnostics" && in.Mode != "update" && in.Mode != "apk") || in.TVID == "" {
-		apiError(w, 400, "tv_id and mode (qr, diagnostics, update or apk) are required")
+	if err := decodeJSON(r, &in); err != nil || (in.Mode != "qr" && in.Mode != "diagnostics" && in.Mode != "update" && in.Mode != "open" && in.Mode != "apk") || in.TVID == "" {
+		apiError(w, 400, "tv_id and mode (qr, diagnostics, update, open or apk) are required")
 		return
 	}
 	id, _, remote := s.remoteFor(in.TVID)
@@ -177,39 +125,37 @@ func (s *Server) handleCompanionRequest(w http.ResponseWriter, r *http.Request) 
 		apiError(w, 409, "Connect to the selected TV first")
 		return
 	}
+	if in.Mode == "open" {
+		if err := remote.Launch("io.github.vm75.droidtv.companion"); err != nil {
+			apiError(w, 502, "Could not open companion app on TV")
+			return
+		}
+		jsonResponse(w, 200, map[string]string{"status": "sent"})
+		return
+	}
 	if in.Mode == "apk" {
 		release := s.beginClientSession(id)
 		defer release()
-		lan, display, err := s.companionURLs(remote.conn.LocalAddr())
+		apkURL, err := latestCompanionAPK(r.Context())
 		if err != nil {
-			apiError(w, 409, "A directly reachable private LAN address and valid server URL are required to check the companion")
-			return
-		}
-		target, status, err := companionOpenTarget(r.Context(), func() (int, error) {
-			_, status, err := s.requestCompanionFor(r.Context(), remote, "qr", lan, display, companionProbeTimeout)
-			return status, err
-		}, latestCompanionAPK)
-		if err != nil {
-			log.Printf("companion open %s: %v", id, err)
 			if r.Context().Err() == nil {
-				apiError(w, status, err.Error())
+				apiError(w, 502, err.Error())
 			}
 			return
 		}
 		_, _, current := s.remoteFor(id)
-		if current != remote || r.Context().Err() != nil {
+		if current != remote {
 			apiError(w, 409, "Connect to the selected TV first")
 			return
 		}
-		if err := remote.Launch(target); err != nil {
-			apiError(w, 502, "Could not open companion or APK URL on TV")
+		if r.Context().Err() != nil {
 			return
 		}
-		result := "apk"
-		if target == "droidtv://update" {
-			result = "companion"
+		if err := remote.Launch(apkURL); err != nil {
+			apiError(w, 502, "Could not open companion APK URL on TV")
+			return
 		}
-		jsonResponse(w, 200, map[string]string{"status": "sent", "opened": result})
+		jsonResponse(w, 200, map[string]string{"status": "sent"})
 		return
 	}
 	if in.Mode == "update" {
@@ -241,27 +187,6 @@ func (s *Server) handleCompanionRequest(w http.ResponseWriter, r *http.Request) 
 	} else {
 		jsonResponse(w, 200, map[string]string{"server_url": display})
 	}
-}
-
-// A missing callback is only an indication, not proof, of a missing app.
-// Never fall back after a partial authenticated callback, a transport failure
-// or cancellation. The release feed is only needed when no response arrives.
-func companionOpenTarget(ctx context.Context, probe func() (int, error), latest func(context.Context) (string, error)) (string, int, error) {
-	status, err := probe()
-	if ctx.Err() != nil {
-		return "", 408, ctx.Err()
-	}
-	if err == nil {
-		return "droidtv://update", 200, nil
-	}
-	if !errors.Is(err, errCompanionNoResponse) {
-		return "", status, err
-	}
-	target, err := latest(ctx)
-	if err != nil {
-		return "", 502, err
-	}
-	return target, 200, nil
 }
 
 // Claim at most one automatic attempt per TV and URL pair during a server run.
@@ -301,30 +226,6 @@ func (s *Server) syncCompanionSettings(ctx context.Context, id string, st *TVSta
 // Both explicit administration and automatic QR settings use the same
 // short-lived, peer-bound signed request and callback.
 func (s *Server) requestCompanion(ctx context.Context, remote *Remote, mode, lan, display string) (json.RawMessage, int, error) {
-	timeout := 55 * time.Second
-	if mode == "qr" {
-		timeout = companionProbeTimeout
-	}
-	return s.requestCompanionFor(ctx, remote, mode, lan, display, timeout)
-}
-
-func (s *Server) requestCompanionFor(ctx context.Context, remote *Remote, mode, lan, display string, timeout time.Duration) (json.RawMessage, int, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, 408, err
-	}
-	f, owner, err := remote.claimCompanionFlight(mode, lan, display)
-	if err != nil {
-		return nil, 409, err
-	}
-	if !owner {
-		return f.wait(ctx)
-	}
-	report, status, err := s.sendCompanionRequest(ctx, remote, mode, lan, display, timeout)
-	remote.finishCompanionFlight(f, report, status, err)
-	return report, status, err
-}
-
-func (s *Server) sendCompanionRequest(ctx context.Context, remote *Remote, mode, lan, display string, timeout time.Duration) (json.RawMessage, int, error) {
 	peer, ok := remote.conn.RemoteAddr().(*net.TCPAddr)
 	if !ok {
 		return nil, 409, errors.New("A directly reachable private LAN address and valid server URL are required for companion callbacks")
@@ -362,26 +263,11 @@ func (s *Server) sendCompanionRequest(ctx context.Context, remote *Remote, mode,
 	if err := remote.Launch("droidtv://connect?" + query.Encode()); err != nil {
 		return nil, 502, errors.New("Could not send companion request")
 	}
-	return waitCompanionReport(ctx, pending, timeout)
-}
-
-func waitCompanionReport(ctx context.Context, pending *companionRequest, timeout time.Duration) (json.RawMessage, int, error) {
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
 	select {
 	case report := <-pending.result:
 		return report, 200, nil
-	case <-timer.C:
-		// Prefer an already delivered report if it arrived at the deadline.
-		select {
-		case report := <-pending.result:
-			return report, 200, nil
-		default:
-		}
-		if pending.challengeSeen.Load() {
-			return nil, 504, errCompanionIncomplete
-		}
-		return nil, 504, errCompanionNoResponse
+	case <-time.After(55 * time.Second):
+		return nil, 504, errors.New("No companion response. Install the latest APK, check LAN access, and approve first-time trust if prompted")
 	case <-ctx.Done():
 		return nil, 408, ctx.Err()
 	}
@@ -410,7 +296,6 @@ func (s *Server) handleCompanionChallenge(w http.ResponseWriter, r *http.Request
 		apiError(w, 500, "Could not authenticate companion challenge")
 		return
 	}
-	pending.challengeSeen.Store(true)
 	jsonResponse(w, 200, map[string]string{"signature": signature})
 }
 
