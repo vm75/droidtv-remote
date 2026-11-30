@@ -20,8 +20,8 @@
         <package android:name="com.google.android.apps.tv.launcherx" />
     </queries>
     <application android:label="DroidTV Companion"
-        android:icon="@drawable/companion_icon"
-        android:banner="@drawable/companion_icon"
+        android:icon="@drawable/project_logo"
+        android:banner="@drawable/companion_banner"
         android:allowBackup="false"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
@@ -46,6 +46,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="droidtv" android:host="update" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="droidtv" android:host="open" />
             </intent-filter>
         </activity>
         <activity android:name=".LaunchActivity" android:exported="true" android:noHistory="true" android:excludeFromRecents="true">

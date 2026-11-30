@@ -116,13 +116,46 @@ func (s *Server) handleCompanionRequest(w http.ResponseWriter, r *http.Request) 
 		TVID string `json:"tv_id"`
 		Mode string `json:"mode"`
 	}
-	if err := decodeJSON(r, &in); err != nil || (in.Mode != "qr" && in.Mode != "diagnostics" && in.Mode != "update") || in.TVID == "" {
-		apiError(w, 400, "tv_id and mode (qr, diagnostics or update) are required")
+	if err := decodeJSON(r, &in); err != nil || (in.Mode != "qr" && in.Mode != "diagnostics" && in.Mode != "update" && in.Mode != "open" && in.Mode != "apk") || in.TVID == "" {
+		apiError(w, 400, "tv_id and mode (qr, diagnostics, update, open or apk) are required")
 		return
 	}
 	id, _, remote := s.remoteFor(in.TVID)
 	if remote == nil || remote.conn == nil {
 		apiError(w, 409, "Connect to the selected TV first")
+		return
+	}
+	if in.Mode == "open" {
+		if err := remote.Launch("io.github.vm75.droidtv.companion"); err != nil {
+			apiError(w, 502, "Could not open companion app on TV")
+			return
+		}
+		jsonResponse(w, 200, map[string]string{"status": "sent"})
+		return
+	}
+	if in.Mode == "apk" {
+		release := s.beginClientSession(id)
+		defer release()
+		apkURL, err := latestCompanionAPK(r.Context())
+		if err != nil {
+			if r.Context().Err() == nil {
+				apiError(w, 502, err.Error())
+			}
+			return
+		}
+		_, _, current := s.remoteFor(id)
+		if current != remote {
+			apiError(w, 409, "Connect to the selected TV first")
+			return
+		}
+		if r.Context().Err() != nil {
+			return
+		}
+		if err := remote.Launch(apkURL); err != nil {
+			apiError(w, 502, "Could not open companion APK URL on TV")
+			return
+		}
+		jsonResponse(w, 200, map[string]string{"status": "sent"})
 		return
 	}
 	if in.Mode == "update" {

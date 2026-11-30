@@ -218,11 +218,11 @@
                         <button v-for="app in apps" :key="app.id" @click="launchApp(app.id)"
                             class="remote-btn flex-shrink-0 w-16 h-16 bg-slate-800 hover:bg-slate-700 rounded-xl shadow-lg flex items-center justify-center p-2 overflow-hidden">
                             <!-- Custom Image Icon -->
-                            <img v-if="app.icon && app.icon.includes('.')" :src="app.icon"
+                            <img v-if="iconImage(app)" :key="iconImage(app)" :src="iconImage(app)" @error="iconFailed(app, $event)" referrerpolicy="no-referrer"
                                 class="w-full h-full object-contain rounded-lg" :alt="app.name">
 
                             <!-- Material Design Icon -->
-                            <i v-else-if="app.icon && app.icon.trim()" :class="['mdi', app.icon, 'text-3xl']"
+                            <i v-else-if="materialIcon(app)" :class="['mdi', materialIcon(app), 'text-3xl']"
                                 class="text-white"></i>
 
                             <!-- Text Fallback -->
@@ -423,9 +423,9 @@
                                 :aria-label="`Enable ${item.app.name} on selected TV`" :disabled="savingTvApps"
                                 class="w-5 h-5 accent-blue-600 flex-shrink-0 disabled:opacity-40">
                             <span class="w-9 h-9 rounded-lg bg-slate-900 flex items-center justify-center overflow-hidden flex-shrink-0">
-                                <img v-if="item.app.icon && item.app.icon.includes('.')" :src="item.app.icon"
+                                <img v-if="iconImage(item.app)" :key="iconImage(item.app)" :src="iconImage(item.app)" @error="iconFailed(item.app, $event)" referrerpolicy="no-referrer"
                                     :alt="item.app.name" class="w-full h-full object-contain">
-                                <i v-else-if="item.app.icon" :class="['mdi', item.app.icon, 'text-xl', 'text-white']"></i>
+                                <i v-else-if="materialIcon(item.app)" :class="['mdi', materialIcon(item.app), 'text-xl', 'text-white']"></i>
                                 <span v-else class="text-[10px] font-bold text-gray-300">{{ item.app.name.slice(0, 2).toUpperCase() }}</span>
                             </span>
                             <div class="min-w-0 flex-1">
@@ -466,7 +466,7 @@
             </section>
             <section class="glass rounded-3xl p-5 mt-6 shadow-xl">
                 <h2 class="text-lg font-bold text-white mb-1">Admin</h2>
-                <p class="text-xs text-gray-400 mb-4">Server URL and companion diagnostics.</p>
+                <p class="text-xs text-gray-400 mb-4">Server URL, companion diagnostics and installation.</p>
                 <form @submit.prevent="saveAdmin">
                     <label for="admin-url" class="block text-sm text-gray-300 mb-2">Reverse-proxy URL (optional)</label>
                     <input id="admin-url" v-model="adminURL" type="url" maxlength="512" placeholder="https://remote.example.com/remote/"
@@ -477,9 +477,18 @@
                 </form>
                 <button type="button" @click="downloadDiagnostics" :disabled="!configuredTvId || companionBusy || savingAdmin"
                     class="w-full mt-4 py-3 bg-blue-600 text-white rounded-xl disabled:opacity-40">
-                    {{ companionBusy ? 'Downloading...' : 'Download diagnostics' }}
+                    {{ companionBusy === 'diagnostics' ? 'Downloading...' : 'Download diagnostics' }}
                 </button>
                 <p class="text-xs text-gray-400 mt-2">From {{ (tvs.find(tv => tv.id === configuredTvId) || {}).name || 'the selected TV' }}. First-time trust may require approval.</p>
+                <button type="button" @click="launchCompanionAction('open')" :disabled="!configuredTvId || companionBusy || savingAdmin"
+                    class="w-full mt-4 py-3 bg-blue-600 text-white rounded-xl disabled:opacity-40">
+                    {{ companionBusy === 'open' ? 'Opening...' : 'Open companion app' }}
+                </button>
+                <button type="button" @click="launchCompanionAction('apk')" :disabled="!configuredTvId || companionBusy || savingAdmin"
+                    class="w-full mt-2 py-3 bg-blue-600 text-white rounded-xl disabled:opacity-40">
+                    {{ companionBusy === 'apk' ? 'Finding latest APK...' : 'Install latest' }}
+                </button>
+                <p class="text-xs text-gray-400 mt-2">Install latest opens the published APK URL (including previews) on the TV. Requires a browser or downloader; installation is manual.</p>
                 <p v-if="adminStatus" role="status" class="text-sm text-gray-200 mt-3">{{ adminStatus }}</p>
             </section>
         </main>
@@ -492,6 +501,15 @@
                     {{ editingAppId ? 'Edit shared launcher' : 'Add launcher' }}
                 </h2>
                 <p class="text-sm text-gray-400 text-center mb-6">This launcher is shared by every TV.</p>
+                <div v-if="!editingAppId" class="mb-4">
+                    <label for="app-preset" class="block text-sm text-gray-300 mb-2">Choose a well-known app or custom launcher</label>
+                    <select id="app-preset" :value="appPreset" @change="chooseAppPreset($event.target.value)"
+                        class="w-full px-4 py-3 bg-slate-800 text-white rounded-xl border border-slate-600">
+                        <option value="custom">Custom launcher</option>
+                        <option v-for="preset in availablePresets" :key="preset.package_id" :value="preset.package_id">{{ preset.name }}</option>
+                    </select>
+                    <p class="text-xs text-gray-400 mt-2">Presets fill in editable details. Apps already in your shared list are hidden.</p>
+                </div>
                 <label class="block text-sm text-gray-300 mb-2" for="app-name">Name</label>
                 <input id="app-name" v-model="appFormName" type="text" maxlength="100" required placeholder="Netflix"
                     class="w-full px-4 py-3 mb-4 bg-slate-800 text-white rounded-xl border border-slate-600 focus:border-blue-400 focus:outline-none">
@@ -499,28 +517,30 @@
                 <input id="app-package" v-model="appFormPackageId" type="text" maxlength="2048" required
                     placeholder="com.netflix.ninja" autocapitalize="none" autocomplete="off"
                     class="w-full px-4 py-3 mb-4 bg-slate-800 text-white rounded-xl border border-slate-600 focus:border-blue-400 focus:outline-none">
-                <label class="flex items-center gap-2 text-sm text-gray-300 mb-2">
-                    <input type="checkbox" v-model="appFormCompanion" class="accent-blue-500">
-                    Use DroidTV Companion (exact package launch)
-                </label>
                 <div v-if="appFormCompanion" class="mb-4">
+                    <p class="text-xs text-gray-400 mb-3">Package IDs launch through DroidTV Companion automatically.</p>
                     <label class="block text-sm text-gray-300 mb-2" for="app-install">Install URL (optional)</label>
                     <input id="app-install" v-model="appFormInstallURL" type="text" maxlength="1500"
                         placeholder="Default: Google Play; none to disable" autocapitalize="none" autocomplete="off"
                         class="w-full px-4 py-3 bg-slate-800 text-white rounded-xl border border-slate-600">
                     <p class="text-xs text-gray-400 mt-1">Requires the companion on every TV using this launcher. HTTPS or market details URL.</p>
                 </div>
-                <p v-else class="text-xs text-gray-400 mb-4">Use a native deep link, package ID, or droidtv-key://297 to test the Google TV featured-app key.</p>
+                <p v-else class="text-xs text-gray-400 mb-4">Enter a package ID for the companion, an explicit native deep link, or droidtv-key://297 for the Google TV featured-app key.</p>
                 <label class="block text-sm text-gray-300 mb-2" for="app-icon">Upload icon</label>
-                <input id="app-icon" type="file" accept="image/png,image/jpeg,image/webp,image/gif"
+                <input id="app-icon" :key="appPreset" type="file" accept="image/png,image/jpeg,image/webp,image/gif"
                     @change="handleAppIconChange"
                     class="block w-full text-sm text-gray-400 mb-2 file:mr-3 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-blue-600 file:text-white">
                 <p class="text-xs text-gray-500 mb-4">PNG, JPEG, WebP, or GIF; maximum 2 MB.</p>
+                <label class="block text-sm text-gray-300 mb-2" for="app-icon-url">Web icon URL (optional)</label>
+                <input id="app-icon-url" v-model="appFormIconURL" type="url" maxlength="2048"
+                    placeholder="https://example.com/icon.png" autocapitalize="none" autocomplete="off"
+                    class="w-full px-4 py-3 mb-4 bg-slate-800 text-white rounded-xl border border-slate-600 focus:border-blue-400 focus:outline-none">
                 <label class="block text-sm text-gray-300 mb-2" for="app-icon-class">Material icon class
                     (optional)</label>
                 <input id="app-icon-class" v-model="appFormIconClass" type="text" maxlength="100"
                     placeholder="mdi-netflix" autocapitalize="none" autocomplete="off"
                     class="w-full px-4 py-3 mb-4 bg-slate-800 text-white rounded-xl border border-slate-600 focus:border-blue-400 focus:outline-none">
+                <p class="text-xs text-gray-400 mb-4">Icon priority: uploaded image, web URL, Material icon, then app name. Unavailable images fall back to the next option.</p>
                 <label v-if="editingAppId && editingAppHasUploadedIcon"
                     class="flex items-center gap-2 text-sm text-gray-300 mb-6 cursor-pointer">
                     <input v-model="removeAppIcon" type="checkbox" :disabled="Boolean(appIconFile)"

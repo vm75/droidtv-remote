@@ -24,6 +24,7 @@ type App struct {
 	Name      string `json:"name"`
 	PackageID string `json:"package_id"`
 	Icon      string `json:"-"`
+	IconURL   string `json:"-"`
 	IconFile  string `json:"-"`
 }
 
@@ -33,6 +34,7 @@ type AppJSON struct {
 	PackageID       string `json:"package_id"`
 	Icon            string `json:"icon"`
 	IconClass       string `json:"icon_class"`
+	IconURL         string `json:"icon_url"`
 	HasUploadedIcon bool   `json:"has_uploaded_icon"`
 }
 
@@ -115,6 +117,8 @@ func loadConfig(path string) Config {
 					current.PackageID = v
 				case "icon":
 					current.Icon = v
+				case "icon_url":
+					current.IconURL = v
 				}
 			}
 			continue
@@ -214,7 +218,7 @@ func saveApps(path string, apps []*App, order []string) error {
 		if a == nil {
 			continue
 		}
-		fmt.Fprintf(&b, "- id: %s\n  name: %s\n  package_id: %s\n  icon: %s\n  icon_file: %s\n", quoteYAML(a.ID), quoteYAML(a.Name), quoteYAML(a.PackageID), quoteYAML(a.Icon), quoteYAML(a.IconFile))
+		fmt.Fprintf(&b, "- id: %s\n  name: %s\n  package_id: %s\n  icon: %s\n  icon_url: %s\n  icon_file: %s\n", quoteYAML(a.ID), quoteYAML(a.Name), quoteYAML(a.PackageID), quoteYAML(a.Icon), quoteYAML(a.IconURL), quoteYAML(a.IconFile))
 	}
 	return writeAtomic(path, []byte(b.String()))
 }

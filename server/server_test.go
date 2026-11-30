@@ -158,7 +158,7 @@ func TestLauncherCRUDIconsAndAvailability(t *testing.T) {
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	for name, value := range map[string]string{
-		"name": "Netflix", "package_id": "com.netflix.ninja", "icon_class": "mdi-netflix",
+		"name": "Netflix", "package_id": "com.netflix.ninja", "icon_class": "mdi-netflix", "icon_url": "https://example.org/icon",
 	} {
 		if err := mw.WriteField(name, value); err != nil {
 			t.Fatal(err)
@@ -190,11 +190,28 @@ func TestLauncherCRUDIconsAndAvailability(t *testing.T) {
 	}
 	app := created["app"].(map[string]any)
 	appID := app["id"].(string)
-	if app["has_uploaded_icon"] != true || !strings.HasPrefix(app["icon"].(string), "icons/") {
+	if app["has_uploaded_icon"] != true || !strings.HasPrefix(app["icon"].(string), "icons/") || app["icon_url"] != "https://example.org/icon" {
 		t.Fatalf("bad app: %#v", app)
 	}
 
-	w, out := requestJSON(t, s, http.MethodPut, "/api/apps/"+appID, map[string]any{"icon_class": ""})
+	// Removing the upload reveals the URL; clearing the URL reveals Material.
+	iconFile := s.apps[appID].IconFile
+	w, out := requestJSON(t, s, http.MethodPut, "/api/apps/"+appID, map[string]any{"remove_icon": true})
+	if w.Code != 200 || out["app"].(map[string]any)["icon"] != "https://example.org/icon" {
+		t.Fatalf("URL fallback: %d %#v", w.Code, out)
+	}
+	if _, err := os.Stat(filepath.Join(s.iconsDir(), iconFile)); !os.IsNotExist(err) {
+		t.Fatalf("removed upload remains: %v", err)
+	}
+	reloaded, err := NewServer(s.root, s.version)
+	if err != nil || reloaded.apps[appID] == nil || reloaded.appJSON(reloaded.apps[appID]).IconURL != "https://example.org/icon" {
+		t.Fatalf("URL persistence: %v", err)
+	}
+	w, out = requestJSON(t, s, http.MethodPut, "/api/apps/"+appID, map[string]any{"icon_url": ""})
+	if w.Code != 200 || out["app"].(map[string]any)["icon"] != "mdi-netflix" {
+		t.Fatalf("Material fallback: %d %#v", w.Code, out)
+	}
+	w, out = requestJSON(t, s, http.MethodPut, "/api/apps/"+appID, map[string]any{"icon_class": ""})
 	if w.Code != 200 || out["app"].(map[string]any)["icon_class"] != "" {
 		t.Fatalf("clear icon class: %d %#v", w.Code, out)
 	}
@@ -208,7 +225,12 @@ func TestLauncherCRUDIconsAndAvailability(t *testing.T) {
 		t.Fatalf("availability: %#v", ids)
 	}
 
-	iconFile := s.apps[appID].IconFile
+	// Re-upload before deleting to preserve the deletion cleanup regression check.
+	_, status, err := s.updateApp(appID, appForm{IconType: "image/png", IconData: []byte("\x89PNG\r\n\x1a\n")})
+	if err != nil || status != 200 {
+		t.Fatalf("re-upload: %d %v", status, err)
+	}
+	iconFile = s.apps[appID].IconFile
 	w, out = requestJSON(t, s, http.MethodDelete, "/api/apps/"+appID, nil)
 	if w.Code != 200 || out["status"] != "deleted" {
 		t.Fatalf("delete app: %d %#v", w.Code, out)
@@ -421,5 +443,32 @@ func TestInactivityDisconnect(t *testing.T) {
 
 	if running || remote != nil {
 		t.Fatalf("expected TV connection to disconnect due to inactivity, running=%v remote=%v", running, remote)
+	}
+}
+
+func TestLauncherIconURLValidation(t *testing.T) {
+	s := testServer(t)
+	for _, bad := range []string{"javascript:alert(1)", "file:///tmp/icon", "data:image/png;base64,abc", "//example.org/icon", "https://user:secret@example.org/icon", "https://"} {
+		w, _ := requestJSON(t, s, http.MethodPost, "/api/apps", map[string]any{"name": "Test", "package_id": "org.example.test", "icon_url": bad})
+		if w.Code != 400 {
+			t.Fatalf("accepted %q: %d", bad, w.Code)
+		}
+	}
+	w, out := requestJSON(t, s, http.MethodPost, "/api/apps", map[string]any{"name": "Test", "package_id": "org.example.test", "icon_class": "mdi-apps", "icon_url": "https://example.org/image?id=1"})
+	if w.Code != 201 || out["app"].(map[string]any)["icon"] != "https://example.org/image?id=1" {
+		t.Fatalf("URL without extension: %d %#v", w.Code, out)
+	}
+	id := out["app"].(map[string]any)["id"].(string)
+	w, out = requestJSON(t, s, http.MethodPut, "/api/apps/"+id, map[string]any{"name": "Renamed"})
+	if w.Code != 200 || out["app"].(map[string]any)["icon_url"] != "https://example.org/image?id=1" {
+		t.Fatalf("omitted URL lost: %d %#v", w.Code, out)
+	}
+	form, err := mcpAppForm(map[string]any{"icon_url": ""})
+	if err != nil || !form.IconURLSet {
+		t.Fatalf("MCP clear URL: %#v %v", form, err)
+	}
+	app, _, err := s.updateApp(id, form)
+	if err != nil || app.Icon != "mdi-apps" || app.IconURL != "" {
+		t.Fatalf("MCP URL fallback: %#v %v", app, err)
 	}
 }

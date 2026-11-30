@@ -15,6 +15,8 @@ const tvAppRequests = [];
 const appSaveRequests = [];
 const keyRequests = [];
 const appDeleteRequests = [];
+const companionActions = [];
+let companionActionError = false;
 const mockApps = [
     { id: 'youtube', name: 'YouTube', package_id: 'com.google.android.youtube.tv', icon: 'mdi-youtube' },
     { id: 'netflix', name: 'Netflix', package_id: 'com.netflix.ninja', icon: 'mdi-netflix' }
@@ -79,7 +81,12 @@ global.fetch = async (url, options = {}) => {
         return response({ public_url: '' });
     }
     if (url === 'api/admin/companion') {
-        assert.deepEqual(JSON.parse(options.body), { tv_id: 'living', mode: 'diagnostics' });
+        const payload = JSON.parse(options.body);
+        if (payload.mode === 'open' || payload.mode === 'apk') {
+            companionActions.push(payload);
+            return companionActionError ? response({ error: 'Connect to the selected TV first' }, 409) : response({ status: 'sent' });
+        }
+        assert.deepEqual(payload, { tv_id: 'living', mode: 'diagnostics' });
         return { ok: true, blob: async () => new Blob(['{"mode":"diagnostics"}'], { type: 'application/json' }) };
     }
     if (url === 'api/tvs') {
@@ -88,7 +95,9 @@ global.fetch = async (url, options = {}) => {
     if ((url === 'api/apps' && options.method === 'POST') ||
         (url.startsWith('api/apps/') && options.method === 'PUT')) {
         const id = options.method === 'POST' ? 'plex' : url.split('/')[2];
-        const app = { id, name: options.body.get('name'), package_id: options.body.get('package_id'), icon: '' };
+        const app = { id, name: options.body.get('name'), package_id: options.body.get('package_id'),
+            icon: options.body.get('icon_url') || options.body.get('icon_class'),
+            icon_url: options.body.get('icon_url'), icon_class: options.body.get('icon_class') };
         appSaveRequests.push({ name: app.name, packageId: app.package_id });
         const index = mockApps.findIndex(item => item.id === id);
         if (index < 0) mockApps.push(app);
@@ -189,6 +198,22 @@ mountedCallbacks[0]();
     await exposed.downloadDiagnostics();
     assert.equal(downloaded, true);
     assert.match(exposed.adminStatus.value, /Diagnostics downloaded/);
+    await exposed.launchCompanionAction('open');
+    assert.deepEqual(companionActions, [{ tv_id: 'living', mode: 'open' }]);
+    assert.match(exposed.adminStatus.value, /Companion launch request sent/);
+    await exposed.launchCompanionAction('apk');
+    assert.deepEqual(companionActions, [{ tv_id: 'living', mode: 'open' }, { tv_id: 'living', mode: 'apk' }]);
+    assert.match(exposed.adminStatus.value, /APK URL sent/);
+    exposed.selectConfiguredTv('bedroom');
+    companionActionError = true;
+    for (const mode of ['open', 'apk']) {
+        await exposed.launchCompanionAction(mode);
+        assert.deepEqual(companionActions.at(-1), { tv_id: 'bedroom', mode });
+        assert.match(exposed.adminStatus.value, /Connect to the selected TV first/);
+        assert.equal(exposed.companionBusy.value, '');
+    }
+    companionActionError = false;
+    exposed.selectConfiguredTv('living');
     assert.equal(exposed.currentView.value, 'apps');
     assert.equal(exposed.allApps.value.length, 2);
     assert.equal(exposed.configuredTvId.value, 'living');
@@ -214,10 +239,36 @@ mountedCallbacks[0]();
     assert.deepEqual(exposed.configuredAppIds.value, ['youtube', 'netflix']);
     assert.equal(exposed.tvAppsDirty.value, true);
     exposed.openAddApp();
-    exposed.appFormName.value = 'Plex';
-    exposed.appFormPackageId.value = 'com.plexapp.android';
+    assert.equal(exposed.availablePresets.value.some(p => p.package_id === 'com.netflix.ninja'), false);
+    assert.equal(exposed.availablePresets.value.some(p => p.name === 'Peacock'), true);
+    assert.equal(exposed.availablePresets.value.some(p => p.name === 'HBO Max'), true);
+    for (const name of ['Downloader', 'DAZN', 'ESPN', 'Jellyfin', 'Kodi', 'SmartTube', 'VLC', 'YouTube Music']) {
+        const preset = exposed.availablePresets.value.find(p => p.name === name);
+        assert.match(preset.icon_url, /^https:\/\//);
+        assert.match(preset.icon_class, /^mdi-/);
+    }
+    exposed.chooseAppPreset('com.plexapp.android');
+    assert.equal(exposed.appFormName.value, 'Plex');
+    assert.equal(exposed.appFormPackageId.value, 'com.plexapp.android');
+    assert.equal(exposed.appFormCompanion.value, true);
+    assert.match(exposed.appFormIconURL.value, /^https:/);
+    assert.equal(exposed.appFormIconClass.value, 'mdi-plex');
+    exposed.chooseAppPreset('custom');
+    assert.equal(exposed.appFormName.value, '');
+    exposed.chooseAppPreset('com.plexapp.android');
+    const iconApp = { id: 'sample', icon: 'icons/sample.png', has_uploaded_icon: true, icon_url: 'https://example.org/image?id=1', icon_class: 'mdi-plex' };
+    assert.equal(exposed.iconImage(iconApp), 'icons/sample.png');
+    exposed.iconFailed(iconApp, { target: { getAttribute: () => 'icons/sample.png' } });
+    assert.equal(exposed.iconImage(iconApp), iconApp.icon_url);
+    exposed.iconFailed(iconApp, { target: { getAttribute: () => iconApp.icon_url } });
+    assert.equal(exposed.iconImage(iconApp), '');
+    assert.equal(exposed.materialIcon(iconApp), 'mdi-plex');
     await exposed.saveApp();
     assert.deepEqual(appSaveRequests.at(-1), { name: 'Plex', packageId: 'com.plexapp.android' });
+    assert.equal(exposed.availablePresets.value.some(p => p.package_id === 'com.plexapp.android'), false);
+    exposed.openEditApp(exposed.allApps.value.find(app => app.id === 'plex'));
+    assert.match(exposed.appFormIconURL.value, /^https:/);
+    assert.equal(exposed.appFormIconClass.value, 'mdi-plex');
     assert.deepEqual(exposed.configuredAppIds.value, ['youtube', 'netflix']);
     assert.deepEqual(exposed.orderedTvApps.value.map(row => row.app.id), ['youtube', 'netflix', 'plex']);
     exposed.openEditApp(exposed.allApps.value.find(app => app.id === 'youtube'));
@@ -248,6 +299,19 @@ mountedCallbacks[0]();
     assert.equal(exposed.pendingTvCount.value, 0);
     assert.equal(exposed.moveAppDown, undefined);
     assert.equal(exposed.saveAppOrder, undefined);
+
+    // Existing package IDs use companion routing and keep optional install URLs.
+    exposed.openEditApp(exposed.allApps.value.find(app => app.id === 'youtube'));
+    assert.equal(exposed.appFormCompanion.value, true);
+    exposed.appFormInstallURL.value = 'none';
+    await exposed.saveApp();
+    assert.equal(appSaveRequests.at(-1).packageId, 'droidtv://launch?id=com.google.android.youtube.tv&install=none');
+    exposed.openEditApp(exposed.allApps.value.find(app => app.id === 'youtube'));
+    assert.equal(exposed.appFormInstallURL.value, 'none');
+    exposed.appFormPackageId.value = 'netflix://';
+    assert.equal(exposed.appFormCompanion.value, false);
+    await exposed.saveApp();
+    assert.equal(appSaveRequests.at(-1).packageId, 'netflix://');
 
     // Raw deep links must survive editing without losing the data parameter.
     const liveLink = 'droidtv://launch?id=com.google.android.apps.tv.launcherx&data=https%3A%2F%2Ftv.google.com%2Fdestination%2Flive&install=none';

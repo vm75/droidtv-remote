@@ -424,10 +424,16 @@ func TestMCPToolCallRemoteControl(t *testing.T) {
 		t.Fatalf("send_text failed: %#v", res)
 	}
 
-	// launch_app with configured launcher or package ID
+	// A net.Pipe cannot open the isolated TCP launch session. Verify the
+	// error is returned through MCP; real TLS launch behavior is tested separately.
 	res = callMCPTool(t, s, "launch_app", map[string]any{"tv_id": tvID, "launcher_id": "com.netflix.ninja"})
+	if !res["isError"].(bool) {
+		t.Fatalf("launch_app without isolated TCP session should fail: %#v", res)
+	}
+	// The primary connection remains usable.
+	res = callMCPTool(t, s, "send_key", map[string]any{"tv_id": tvID, "key": "KEYCODE_HOME"})
 	if res["isError"].(bool) {
-		t.Fatalf("launch_app failed: %#v", res)
+		t.Fatalf("send_key after launch failure: %#v", res)
 	}
 
 	// launch_app invalid app ID
