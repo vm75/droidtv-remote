@@ -249,6 +249,17 @@ mountedCallbacks[0]();
     assert.equal(exposed.moveAppDown, undefined);
     assert.equal(exposed.saveAppOrder, undefined);
 
+    // Raw deep links must survive editing without losing the data parameter.
+    const liveLink = 'droidtv://launch?id=com.google.android.apps.tv.launcherx&data=https%3A%2F%2Ftv.google.com%2Fdestination%2Flive&install=none';
+    exposed.openEditApp(exposed.allApps.value.find(app => app.id === 'youtube'));
+    exposed.appFormPackageId.value = liveLink;
+    await exposed.saveApp();
+    exposed.openEditApp(exposed.allApps.value.find(app => app.id === 'youtube'));
+    assert.equal(exposed.appFormPackageId.value, liveLink);
+    assert.equal(exposed.appFormCompanion.value, false);
+    await exposed.saveApp();
+    assert.equal(appSaveRequests.at(-1).packageId, liveLink);
+
     exposed.openRemoteView();
     assert.equal(exposed.currentView.value, 'remote');
 

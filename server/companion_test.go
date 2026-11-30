@@ -10,6 +10,9 @@ func TestCompanionLauncherValidation(t *testing.T) {
 	if err := validateApp("Example", target, ""); err != nil {
 		t.Fatal(err)
 	}
+	if err := validateApp("Google Live TV", "droidtv://launch?id=com.google.android.apps.tv.launcherx&data=https%3A%2F%2Ftv.google.com%2Fdestination%2Flive&install=none", "mdi-television"); err != nil {
+		t.Fatal(err)
+	}
 	if err := validateApp("Example", strings.Repeat("a", 256), ""); err == nil {
 		t.Fatal("ordinary target should retain length limit")
 	}

@@ -521,7 +521,7 @@ createApp({
                 const target = new URL(app.package_id);
                 // Leave explicit activity/advanced URI configurations in the raw target field.
                 if (target.protocol === 'droidtv:' && target.host === 'launch' &&
-                    target.searchParams.has('id') && !target.searchParams.has('activity')) {
+                    target.searchParams.has('id') && !target.searchParams.has('activity') && !target.searchParams.has('data')) {
                     appFormPackageId.value = target.searchParams.get('id');
                     appFormInstallURL.value = target.searchParams.get('install') || '';
                     appFormCompanion.value = true;

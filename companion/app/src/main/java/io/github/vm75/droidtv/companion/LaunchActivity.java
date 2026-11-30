@@ -8,6 +8,8 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.widget.Toast;
+import java.net.URI;
+import java.net.URISyntaxException;
 
 /** A foreground, narrowly scoped intent bridge. No network listener or background service. */
 public final class LaunchActivity extends Activity {
@@ -41,15 +43,33 @@ public final class LaunchActivity extends Activity {
         if (install != null && !install.isEmpty() && !"none".equals(install) && !validInstall(Uri.parse(install))) {
             throw new IllegalArgumentException("Invalid install URL");
         }
-        PackageManager pm = getPackageManager();
+        ComponentName component = null;
         if (activity != null && !activity.isEmpty()) {
             // Explicit component is limited to the requested package, with no caller-controlled extras.
             if (activity.length() > 255 || !activity.matches("[A-Za-z0-9_.$]+")) {
                 throw new IllegalArgumentException("Invalid activity");
             }
             String name = activity.startsWith(".") ? pkg + activity : activity;
+            component = new ComponentName(pkg, name);
+        }
+        String data = uri.getQueryParameter("data");
+        if (data != null) {
+            // Restrict ACTION_VIEW to the selected package, even if a browser
+            // or downloader is the system's default handler for this URL.
+            Intent target = new Intent(Intent.ACTION_VIEW, validatedData(data)).setPackage(pkg);
+            if (component != null) target.setComponent(component);
             try {
-                startActivity(new Intent(Intent.ACTION_MAIN).setComponent(new ComponentName(pkg, name)));
+                startActivity(target);
+            } catch (ActivityNotFoundException | SecurityException e) {
+                message("Deep link not available: " + pkg);
+            }
+            // Never fall back to another app or the store for a rejected deep link.
+            return;
+        }
+        PackageManager pm = getPackageManager();
+        if (component != null) {
+            try {
+                startActivity(new Intent(Intent.ACTION_MAIN).setComponent(component));
                 return;
             } catch (ActivityNotFoundException | SecurityException e) {
                 if (visibleInstalled(pm, pkg)) {
@@ -75,6 +95,21 @@ public final class LaunchActivity extends Activity {
             }
         }
         openInstall(pkg, install);
+    }
+
+    private static Uri validatedData(String data) {
+        // Web deep links only: no file/content/intent URIs, credentials or extras.
+        if (data.isEmpty() || data.length() > 1800) throw new IllegalArgumentException("Invalid deep link");
+        try {
+            URI parsed = new URI(data);
+            if (!("https".equals(parsed.getScheme()) || "http".equals(parsed.getScheme()))
+                    || parsed.getHost() == null || parsed.getRawUserInfo() != null) {
+                throw new IllegalArgumentException("Invalid deep link");
+            }
+            return Uri.parse(data);
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("Invalid deep link", e);
+        }
     }
 
     private static boolean visibleInstalled(PackageManager pm, String pkg) {

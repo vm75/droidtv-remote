@@ -32,13 +32,21 @@ Advanced target: `droidtv://launch?id=PACKAGE&activity=FULL_ACTIVITY_NAME&instal
 
 ## Live TV
 
-Google TV Live is not a universal package. If Freeplay is present in the local inventory, use its exact package/activity. Otherwise try key 297, 172 or 170 as separate launchers. Firmware may ignore or repurpose these keys. There is no guaranteed cross-device Live-tab entry point.
+The optional URL-encoded `data` parameter selects a package-targeted ACTION_VIEW instead of the normal ACTION_MAIN/package launcher. It accepts HTTP(S) URLs without credentials; `activity` may optionally select an exported component in that package. A failed deep link displays a toast rather than opening a browser, downloader, normal launcher or install page. The existing install fallback remains unchanged for launches without data.
+
+For the Google TV Live tab, enter this raw target in **Package ID / URL**, leaving **Use DroidTV Companion** unchecked:
+
+```
+droidtv://launch?id=com.google.android.apps.tv.launcherx&data=https%3A%2F%2Ftv.google.com%2Fdestination%2Flive&install=none
+```
+
+The package-targeted destination `https://tv.google.com/destination/live` was verified via ADB on Chromecast. The updated companion uses the equivalent Android intent. Firmware may differ; legacy keys 297, 172 and 170 remain supported but are not guaranteed shortcuts.
 
 ## Limits and verification
 
 The companion activity is externally callable; it performs only user-visible launch and store/page opening operations. A successful HTTP response means the Remote v2 message was sent, not that Android opened the target. Errors appear as TV toasts. Installed app inventory is available through an explicit Admin diagnostic callback. Hardware testing is required for custom URI delivery, all app variants, Live TV keys, and volume handling. Physical phone volume keys are only forwarded when the browser emits a supported keyboard event.
 
-Test: launch two installed apps sharing a deep link by their distinct package IDs; launch a missing package with default store, HTTPS and none; test an installed non-launchable app, an invalid URI, and unsupported Live key; verify navigation, pairing, other deep links, and multi-TV switching are unaffected.
+Test: launch two installed apps sharing a deep link by their distinct package IDs; launch a missing package with default store, HTTPS and none; test an installed non-launchable app, an invalid URI, and unsupported Live key; test the Live target with Downloader installed, and verify that missing or invalid deep links never open another package; verify navigation, pairing, other deep links, and multi-TV switching are unaffected.
 
 ## Admin and diagnostics
 
