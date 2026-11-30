@@ -31,6 +31,7 @@ const (
 	remotePort     = 6466
 	pairingPort    = 6467
 	activeFeatures = 1 | 2 | 4 | 32 | 64 | 512
+	launchFeatures = 1 | 32 | 512
 )
 
 var errPairingRequired = errors.New("pairing required")
@@ -43,6 +44,7 @@ type Remote struct {
 	conn         *tls.Conn
 	reader       *bufio.Reader
 	writeMu      sync.Mutex
+	launchMu     sync.Mutex
 	stateMu      sync.RWMutex
 	imeCounter   int
 	fieldCounter int
@@ -121,7 +123,11 @@ func tlsConnect(ctx context.Context, host string, port int, cert tls.Certificate
 }
 
 func connectRemote(ctx context.Context, host string, cert tls.Certificate, onEvent remoteEvent) (*Remote, error) {
-	conn, err := tlsConnect(ctx, host, remotePort, cert)
+	return connectRemoteWithFeatures(ctx, host, remotePort, cert, onEvent, activeFeatures)
+}
+
+func connectRemoteWithFeatures(ctx context.Context, host string, port int, cert tls.Certificate, onEvent remoteEvent, features uint64) (*Remote, error) {
+	conn, err := tlsConnect(ctx, host, port, cert)
 	if err != nil {
 		var op *net.OpError
 		if errors.As(err, &op) && op.Op == "dial" {
@@ -131,7 +137,7 @@ func connectRemote(ctx context.Context, host string, cert tls.Certificate, onEve
 	}
 	r := &Remote{host: host, cert: cert, conn: conn, reader: bufio.NewReader(conn), done: make(chan error, 1), closed: make(chan struct{}), onEvent: onEvent}
 	started := make(chan struct{}, 1)
-	go r.readLoop(started)
+	go r.readLoop(started, features)
 	select {
 	case <-started:
 		return r, nil
@@ -199,7 +205,8 @@ func setActiveMessage(features uint64) []byte {
 	return pbBytes(nil, 2, pbVarint(nil, 1, features))
 }
 
-func (r *Remote) readLoop(started chan<- struct{}) {
+func (r *Remote) readLoop(started chan<- struct{}, features uint64) {
+	negotiated := features
 	for {
 		raw, err := readFrame(r.reader, 4*1024*1024)
 		if err != nil {
@@ -218,15 +225,28 @@ func (r *Remote) readLoop(started chan<- struct{}) {
 			case 1:
 				supported, ok := nestedVarint(top.bytes, 1)
 				if !ok {
-					supported = activeFeatures
+					supported = features
 				}
-				if !r.sendFromLoop(configureMessage(supported & activeFeatures)) {
+				negotiated = supported & features
+				if features == launchFeatures && negotiated&launchFeatures != launchFeatures {
+					r.done <- errors.New("TV does not support the app-launch session features")
+					return
+				}
+				if !r.sendFromLoop(configureMessage(negotiated)) {
 					return
 				}
 			case 2:
-				if !r.sendFromLoop(setActiveMessage(activeFeatures)) {
+				if !r.sendFromLoop(setActiveMessage(negotiated)) {
 					return
 				}
+			case 3:
+				code, _ := nestedVarint(top.bytes, 1)
+				// Do not log the rejected payload: companion links contain signed tokens.
+				select {
+				case r.done <- fmt.Errorf("TV rejected remote command (error %d)", code):
+				default:
+				}
+				return
 			case 8:
 				v, _ := nestedVarint(top.bytes, 1)
 				if !r.sendFromLoop(pbBytes(nil, 9, pbVarint(nil, 1, v))) {
@@ -328,10 +348,66 @@ func (r *Remote) Launch(link string) error {
 			return errors.New("unsupported system launcher key")
 		}
 	}
-	if u, err := url.Parse(link); err == nil && u.Scheme == "" {
+	payload, err := appLinkMessage(link)
+	if err != nil {
+		return err
+	}
+	// A TV may close the TLS session on an invalid app link. Never send
+	// app links on the connection carrying navigation, volume and IME.
+	r.launchMu.Lock()
+	defer r.launchMu.Unlock()
+	select {
+	case <-r.closed:
+		return io.ErrClosedPipe
+	default:
+	}
+	if r.conn == nil {
+		return io.ErrClosedPipe
+	}
+	peer, ok := r.conn.RemoteAddr().(*net.TCPAddr)
+	if !ok {
+		return errors.New("app launch requires a connected TCP remote")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	session, err := connectRemoteWithFeatures(ctx, peer.IP.String(), peer.Port, r.cert, nil, launchFeatures)
+	if err != nil {
+		// Do not trigger pairing or fall back to the primary connection.
+		return fmt.Errorf("could not open isolated app-launch session: %v", err)
+	}
+	defer session.Close()
+	deadline, _ := ctx.Deadline()
+	_ = session.conn.SetWriteDeadline(deadline)
+	if err := session.send(payload); err != nil {
+		return fmt.Errorf("could not send app launch: %w", err)
+	}
+	// Remote v2 has no positive launch acknowledgement. Give the TV a
+	// bounded window to report rejection; success means sent, not opened.
+	select {
+	case err := <-session.Done():
+		return fmt.Errorf("app launch failed or was not confirmed: %w", err)
+	case <-r.closed:
+		return io.ErrClosedPipe
+	case <-time.After(750 * time.Millisecond):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func appLinkMessage(link string) ([]byte, error) {
+	if link == "com.netflix.ninja" {
+		link = "netflix://"
+	}
+	u, err := url.Parse(link)
+	if err != nil || link == "" {
+		return nil, errors.New("invalid app launch link")
+	}
+	if u.Scheme == "" {
+		// Retain legacy package launches for TVs that still support them.
 		link = "market://launch?id=" + link
 	}
-	return r.send(pbBytes(nil, 90, pbString(nil, 1, link)))
+	return pbBytes(nil, 90, pbString(nil, 1, link)), nil
 }
 
 func keyCode(name string) (int, bool) {

@@ -511,17 +511,16 @@ func (s *Server) monitor(ctx context.Context, id string, st *TVState, remote *Re
 	st.connecting = false
 	st.mu.Unlock()
 
-	select {
-	case <-time.After(5 * time.Second):
-	case <-ctx.Done():
-		st.mu.Lock()
-		st.running = false
-		st.mu.Unlock()
-		return
-	}
-
+	remote.Close()
+	// Try once immediately; back off only if the TV is still unavailable.
 	retries := 0
 	for {
+		if ctx.Err() != nil {
+			st.mu.Lock()
+			st.running = false
+			st.mu.Unlock()
+			return
+		}
 		st.mu.Lock()
 		inactive := st.activeClients == 0 && !st.lastClientActivity.IsZero() && time.Since(st.lastClientActivity) >= timeout
 		st.mu.Unlock()
