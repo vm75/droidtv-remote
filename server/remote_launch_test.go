@@ -11,12 +11,13 @@ import (
 )
 
 func TestAppLinkMessage(t *testing.T) {
-	for input, want := range map[string]string{
-		"com.netflix.ninja": "netflix://",
-		"netflix://":        "netflix://",
-		"org.example.app":   "market://launch?id=org.example.app",
-		"droidtv://launch?id=org.example.app": "droidtv://launch?id=org.example.app",
+	for _, tc := range []struct{ input, want string }{
+		{"com.netflix.ninja", "netflix://"},
+		{"netflix://", "netflix://"},
+		{"org.example.app", "market://launch?id=org.example.app"},
+		{"droidtv://launch?id=org.example.app", "droidtv://launch?id=org.example.app"},
 	} {
+		input, want := tc.input, tc.want
 		payload, err := appLinkMessage(input)
 		if err != nil {
 			t.Fatal(err)
