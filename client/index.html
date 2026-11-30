@@ -482,9 +482,9 @@
                 <p class="text-xs text-gray-400 mt-2">From {{ (tvs.find(tv => tv.id === configuredTvId) || {}).name || 'the selected TV' }}. First-time trust may require approval.</p>
                 <button type="button" @click="openCompanionAPK" :disabled="!configuredTvId || companionBusy || savingAdmin"
                     class="w-full mt-4 py-3 bg-blue-600 text-white rounded-xl disabled:opacity-40">
-                    {{ companionBusy === 'apk' ? 'Opening...' : 'Open latest companion APK on TV' }}
+                    {{ companionBusy === 'apk' ? 'Opening...' : 'Open / Install Companion' }}
                 </button>
-                <p class="text-xs text-gray-400 mt-2">Includes published dev previews. Requires a TV browser or downloader; installation is manual.</p>
+                <p class="text-xs text-gray-400 mt-2">Opens the companion update options if it responds. Approve trust if prompted; otherwise tries the latest published APK (including previews) after 30 seconds. Installation is manual.</p>
                 <p v-if="adminStatus" role="status" class="text-sm text-gray-200 mt-3">{{ adminStatus }}</p>
             </section>
         </main>

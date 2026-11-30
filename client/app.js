@@ -437,7 +437,7 @@ createApp({
         const openCompanionAPK = async () => {
             if (!configuredTvId.value || companionBusy.value || savingAdmin.value) return;
             companionBusy.value = 'apk';
-            adminStatus.value = 'Finding the latest published companion APK...';
+            adminStatus.value = 'Opening companion. Approve trust on the TV within 30 seconds if prompted; otherwise the APK download will be tried.';
             try {
                 const response = await fetch('api/admin/companion', {
                     method: 'POST',
@@ -446,7 +446,9 @@ createApp({
                 });
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || 'Could not open companion APK URL');
-                adminStatus.value = 'APK URL sent to the TV. Follow the prompts on the TV to download and install.';
+                adminStatus.value = data.opened === 'companion'
+                    ? 'Companion responded. Check the update options on the TV.'
+                    : 'No companion response. APK URL sent to the TV; follow its download and install prompts.';
             } catch (error) {
                 adminStatus.value = error.message;
             } finally {

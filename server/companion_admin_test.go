@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"crypto"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAdminURLPersistence(t *testing.T) {
@@ -129,6 +132,9 @@ func TestCompanionChallenge(t *testing.T) {
 	if err != nil || result["signature"] != expected {
 		t.Fatal("incorrect signed challenge")
 	}
+	if !s.companionRequests[token].challengeSeen.Load() {
+		t.Fatal("valid challenge did not record companion presence")
+	}
 	delete(s.companionRequests, token)
 	if send("192.168.1.4", token).Code != 403 {
 		t.Fatal("expired challenge accepted")
@@ -189,5 +195,20 @@ func TestClaimCompanionSync(t *testing.T) {
 	other := &TVState{remote: remote}
 	if !other.claimCompanionSync(remote, lan, lan) {
 		t.Fatal("another TV could not claim its own settings sync")
+	}
+}
+
+func TestWaitCompanionReport(t *testing.T) {
+	pending := &companionRequest{result: make(chan json.RawMessage, 1)}
+	if _, status, err := waitCompanionReport(context.Background(), pending, time.Millisecond); status != 504 || !errors.Is(err, errCompanionNoResponse) {
+		t.Fatalf("no response: %d %v", status, err)
+	}
+	pending.challengeSeen.Store(true)
+	if _, status, err := waitCompanionReport(context.Background(), pending, time.Millisecond); status != 504 || !errors.Is(err, errCompanionIncomplete) {
+		t.Fatalf("partial response: %d %v", status, err)
+	}
+	pending.result <- json.RawMessage(`{"mode":"qr"}`)
+	if report, status, err := waitCompanionReport(context.Background(), pending, time.Second); status != 200 || err != nil || string(report) != `{"mode":"qr"}` {
+		t.Fatalf("report: %s %d %v", report, status, err)
 	}
 }

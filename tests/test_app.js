@@ -17,6 +17,7 @@ const keyRequests = [];
 const appDeleteRequests = [];
 const apkRequests = [];
 let apkError = false;
+let apkOpened = 'companion';
 const mockApps = [
     { id: 'youtube', name: 'YouTube', package_id: 'com.google.android.youtube.tv', icon: 'mdi-youtube' },
     { id: 'netflix', name: 'Netflix', package_id: 'com.netflix.ninja', icon: 'mdi-netflix' }
@@ -84,7 +85,7 @@ global.fetch = async (url, options = {}) => {
         const payload = JSON.parse(options.body);
         if (payload.mode === 'apk') {
             apkRequests.push(payload);
-            return apkError ? response({ error: 'Connect to the selected TV first' }, 409) : response({ status: 'sent' });
+            return apkError ? response({ error: 'Connect to the selected TV first' }, 409) : response({ status: 'sent', opened: apkOpened });
         }
         assert.deepEqual(payload, { tv_id: 'living', mode: 'diagnostics' });
         return { ok: true, blob: async () => new Blob(['{"mode":"diagnostics"}'], { type: 'application/json' }) };
@@ -198,6 +199,9 @@ mountedCallbacks[0]();
     assert.match(exposed.adminStatus.value, /Diagnostics downloaded/);
     await exposed.openCompanionAPK();
     assert.deepEqual(apkRequests.at(-1), { tv_id: 'living', mode: 'apk' });
+    assert.match(exposed.adminStatus.value, /Companion responded/);
+    apkOpened = 'apk';
+    await exposed.openCompanionAPK();
     assert.match(exposed.adminStatus.value, /APK URL sent/);
     exposed.selectConfiguredTv('bedroom');
     apkError = true;
