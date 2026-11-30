@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -107,35 +106,6 @@ func (s *Server) companionURLs(addr net.Addr) (string, string, error) {
 		display = lan
 	}
 	return lan, display, nil
-}
-
-func companionSettingsLink(cert tls.Certificate, display string, now time.Time) (string, error) {
-	stamp := strconv.FormatInt(now.UnixMilli(), 10)
-	key, signature, err := signCompanion(cert, "settings", stamp, display)
-	if err != nil {
-		return "", err
-	}
-	query := url.Values{"server": {display}, "stamp": {stamp}, "key": {key}, "signature": {signature}}
-	return "droidtv://settings?" + query.Encode(), nil
-}
-
-// Best effort: the normal remote connection must work even without the companion.
-// The latest persisted URL is read on each successful connection/reconnection.
-func (s *Server) syncCompanionSettings(remote *Remote) {
-	if remote == nil || remote.conn == nil {
-		return
-	}
-	_, display, err := s.companionURLs(remote.conn.LocalAddr())
-	if err != nil {
-		return
-	}
-	link, err := companionSettingsLink(remote.cert, display, time.Now())
-	if err == nil {
-		err = remote.Launch(link)
-	}
-	if err != nil {
-		log.Printf("companion settings sync: %v", err)
-	}
 }
 
 func (s *Server) handleCompanionRequest(w http.ResponseWriter, r *http.Request) {

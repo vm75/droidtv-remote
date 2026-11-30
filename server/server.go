@@ -409,7 +409,6 @@ func (s *Server) initializeTV(ctx context.Context, id string, st *TVState) (*Rem
 	}
 	remote, err := connectRemote(ctx, host, cert, cb)
 	if err == nil {
-		s.syncCompanionSettings(remote)
 		st.mu.Lock()
 		st.remote = remote
 		st.connecting = false
@@ -451,7 +450,6 @@ func (s *Server) initializeTV(ctx context.Context, id string, st *TVState) (*Rem
 	if err != nil {
 		return nil, err
 	}
-	s.syncCompanionSettings(remote)
 	st.mu.Lock()
 	st.remote = remote
 	st.connecting = false

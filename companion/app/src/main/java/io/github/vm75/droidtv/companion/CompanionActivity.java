@@ -72,12 +72,6 @@ public final class CompanionActivity extends Activity {
         receive(intent);
     }
 
-    @Override protected void onResume() {
-        super.onResume();
-        String saved = getPreferences(MODE_PRIVATE).getString("server_url", "");
-        if (!requestRunning && !updater.isBusy() && !saved.contentEquals(address.getText())) showSaved();
-    }
-
     private String trustedKey() {
         return getPreferences(MODE_PRIVATE).getString("trusted_key", "");
     }
@@ -109,9 +103,9 @@ public final class CompanionActivity extends Activity {
         if (saved.isEmpty()) {
             qr.setVisibility(android.view.View.GONE);
             address.setText("");
-            status.setText("Waiting for server settings • Connect to this TV from the remote.");
+            status.setText("Waiting for server settings • Download diagnostics from the remote once.");
         } else {
-            display(saved, trustedKey().isEmpty() ? "Verify the server URL before scanning" : "Scan to open the remote");
+            display(saved, "Scan to open the remote • Last confirmed server");
         }
     }
 

@@ -10,12 +10,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestAdminURLPersistence(t *testing.T) {
@@ -137,7 +135,7 @@ func TestCompanionChallenge(t *testing.T) {
 	}
 }
 
-func TestCompanionSettingsLink(t *testing.T) {
+func TestCompanionURLAfterOfflineConfigChange(t *testing.T) {
 	s := testServer(t)
 	local := &net.TCPAddr{IP: net.ParseIP("192.168.1.20")}
 	_, initial, err := s.companionURLs(local)
@@ -148,26 +146,22 @@ func TestCompanionSettingsLink(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}
-	_, display, err := s.companionURLs(local)
+	// No connected TV is needed to save settings. The next companion request
+	// uses the persisted URL even after restarting the server.
+	restarted, err := NewServer(s.root, s.version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, display, err := restarted.companionURLs(local)
 	if err != nil || display != "https://example.org/remote/" {
 		t.Fatalf("latest URL: %q %v", display, err)
 	}
-	dir := t.TempDir()
-	cert, _, err := ensureCertificate(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"))
-	if err != nil {
-		t.Fatal(err)
+	w, _ = requestJSON(t, restarted, http.MethodPut, "/api/admin/config", map[string]string{"public_url": ""})
+	if w.Code != 200 {
+		t.Fatal(w.Body.String())
 	}
-	link, err := companionSettingsLink(cert, display, time.UnixMilli(1700000000000))
-	if err != nil {
-		t.Fatal(err)
-	}
-	u, err := url.Parse(link)
-	if err != nil || u.Scheme != "droidtv" || u.Host != "settings" {
-		t.Fatalf("invalid settings link: %q %v", link, err)
-	}
-	q := u.Query()
-	key, signature, err := signCompanion(cert, "settings", "1700000000000", display)
-	if err != nil || q.Get("server") != display || q.Get("stamp") != "1700000000000" || q.Get("key") != key || q.Get("signature") != signature {
-		t.Fatal("settings link does not contain the latest signed URL")
+	lan, display, err := restarted.companionURLs(local)
+	if err != nil || display != lan || !strings.HasPrefix(display, "http://192.168.1.20:") {
+		t.Fatalf("LAN fallback: %q %q %v", lan, display, err)
 	}
 }

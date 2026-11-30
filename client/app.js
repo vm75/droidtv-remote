@@ -395,7 +395,7 @@ createApp({
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.error || 'Could not save URL');
                 adminURL.value = data.public_url || '';
-                adminStatus.value = 'Saved. TVs receive the latest URL on their next connection or diagnostic request.';
+                adminStatus.value = 'Saved. The latest URL will be sent with the next companion request.';
             } catch (error) {
                 adminStatus.value = error.message;
             } finally {
