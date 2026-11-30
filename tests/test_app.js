@@ -242,6 +242,11 @@ mountedCallbacks[0]();
     assert.equal(exposed.availablePresets.value.some(p => p.package_id === 'com.netflix.ninja'), false);
     assert.equal(exposed.availablePresets.value.some(p => p.name === 'Peacock'), true);
     assert.equal(exposed.availablePresets.value.some(p => p.name === 'HBO Max'), true);
+    for (const name of ['Downloader', 'DAZN', 'ESPN', 'Jellyfin', 'Kodi', 'SmartTube', 'VLC', 'YouTube Music']) {
+        const preset = exposed.availablePresets.value.find(p => p.name === name);
+        assert.match(preset.icon_url, /^https:\/\//);
+        assert.match(preset.icon_class, /^mdi-/);
+    }
     exposed.chooseAppPreset('com.plexapp.android');
     assert.equal(exposed.appFormName.value, 'Plex');
     assert.equal(exposed.appFormPackageId.value, 'com.plexapp.android');
