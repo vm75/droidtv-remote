@@ -15,6 +15,8 @@ const tvAppRequests = [];
 const appSaveRequests = [];
 const keyRequests = [];
 const appDeleteRequests = [];
+const apkRequests = [];
+let apkError = false;
 const mockApps = [
     { id: 'youtube', name: 'YouTube', package_id: 'com.google.android.youtube.tv', icon: 'mdi-youtube' },
     { id: 'netflix', name: 'Netflix', package_id: 'com.netflix.ninja', icon: 'mdi-netflix' }
@@ -79,7 +81,12 @@ global.fetch = async (url, options = {}) => {
         return response({ public_url: '' });
     }
     if (url === 'api/admin/companion') {
-        assert.deepEqual(JSON.parse(options.body), { tv_id: 'living', mode: 'diagnostics' });
+        const payload = JSON.parse(options.body);
+        if (payload.mode === 'apk') {
+            apkRequests.push(payload);
+            return apkError ? response({ error: 'Connect to the selected TV first' }, 409) : response({ status: 'sent' });
+        }
+        assert.deepEqual(payload, { tv_id: 'living', mode: 'diagnostics' });
         return { ok: true, blob: async () => new Blob(['{"mode":"diagnostics"}'], { type: 'application/json' }) };
     }
     if (url === 'api/tvs') {
@@ -189,6 +196,17 @@ mountedCallbacks[0]();
     await exposed.downloadDiagnostics();
     assert.equal(downloaded, true);
     assert.match(exposed.adminStatus.value, /Diagnostics downloaded/);
+    await exposed.openCompanionAPK();
+    assert.deepEqual(apkRequests.at(-1), { tv_id: 'living', mode: 'apk' });
+    assert.match(exposed.adminStatus.value, /APK URL sent/);
+    exposed.selectConfiguredTv('bedroom');
+    apkError = true;
+    await exposed.openCompanionAPK();
+    assert.deepEqual(apkRequests.at(-1), { tv_id: 'bedroom', mode: 'apk' });
+    assert.match(exposed.adminStatus.value, /Connect to the selected TV first/);
+    assert.equal(exposed.companionBusy.value, '');
+    apkError = false;
+    exposed.selectConfiguredTv('living');
     assert.equal(exposed.currentView.value, 'apps');
     assert.equal(exposed.allApps.value.length, 2);
     assert.equal(exposed.configuredTvId.value, 'living');

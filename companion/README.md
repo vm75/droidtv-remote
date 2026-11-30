@@ -58,6 +58,8 @@ The APK includes INTERNET permission for the explicit LAN callback and release u
 
 ## Signed releases and self-update
 
+In **App launchers → Admin**, choose the connected TV and select **Open latest companion APK on TV** to send the direct download URL of the highest-version published signed APK, including dev previews (stable wins a version tie). This works without an installed companion if the TV has a browser or downloader that handles HTTPS links. The server checks the official GitHub release feed on demand; no APK is downloaded to the PWA, and installation is manual on the TV. If no APK is published or GitHub is unreachable, Admin reports an error.
+
 Release APKs are attached to GitHub Releases as `droidtv-companion.apk`. The build workflow checks all tests first. A pushed stable tag `vX.Y.Z` must match VERSION. After signing secrets are configured, pushes to **dev** automatically publish a signed preview for each new VERSION. You can re-run the latest dev workflow after configuring the secrets (or, once the workflow exists on the default branch, run it manually on dev with **publish_preview** enabled). This creates a prerelease `companion-vX.Y.Z` without triggering Docker release tags. A published APK is never overwritten; bump VERSION for a new release. With signing secrets configured, every successful dev build also uploads the `droidtv-companion-signed` Actions artifact (ZIP containing the signed APK), even for an unchanged VERSION. Use that artifact for manual testing; the in-app updater requires a higher versionCode.
 
 ### One-time signing setup (repository maintainer)

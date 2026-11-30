@@ -38,7 +38,7 @@ createApp({
         const adminURL = ref('');
         const adminStatus = ref('');
         const savingAdmin = ref(false);
-        const companionBusy = ref(false);
+        const companionBusy = ref('');
         const configuredTvId = ref('');
         // Only store unsaved changes; clean TVs always use the latest server order.
         const tvAppDrafts = ref({});
@@ -405,7 +405,7 @@ createApp({
 
         const downloadDiagnostics = async () => {
             if (!configuredTvId.value || companionBusy.value) return;
-            companionBusy.value = true;
+            companionBusy.value = 'diagnostics';
             adminStatus.value = 'Downloading diagnostics. First-time trust may require approval on the TV.';
             try {
                 const response = await fetch('api/admin/companion', {
@@ -430,7 +430,27 @@ createApp({
             } catch (error) {
                 adminStatus.value = error.message;
             } finally {
-                companionBusy.value = false;
+                companionBusy.value = '';
+            }
+        };
+
+        const openCompanionAPK = async () => {
+            if (!configuredTvId.value || companionBusy.value || savingAdmin.value) return;
+            companionBusy.value = 'apk';
+            adminStatus.value = 'Finding the latest published companion APK...';
+            try {
+                const response = await fetch('api/admin/companion', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ tv_id: configuredTvId.value, mode: 'apk' })
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Could not open companion APK URL');
+                adminStatus.value = 'APK URL sent to the TV. Follow the prompts on the TV to download and install.';
+            } catch (error) {
+                adminStatus.value = error.message;
+            } finally {
+                companionBusy.value = '';
             }
         };
 
@@ -1275,6 +1295,7 @@ createApp({
             companionBusy,
             saveAdmin,
             downloadDiagnostics,
+            openCompanionAPK,
             configuredTvId,
             configuredAppIds,
             orderedTvApps,

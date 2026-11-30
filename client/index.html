@@ -466,7 +466,7 @@
             </section>
             <section class="glass rounded-3xl p-5 mt-6 shadow-xl">
                 <h2 class="text-lg font-bold text-white mb-1">Admin</h2>
-                <p class="text-xs text-gray-400 mb-4">Server URL and companion diagnostics.</p>
+                <p class="text-xs text-gray-400 mb-4">Server URL, companion diagnostics and installation.</p>
                 <form @submit.prevent="saveAdmin">
                     <label for="admin-url" class="block text-sm text-gray-300 mb-2">Reverse-proxy URL (optional)</label>
                     <input id="admin-url" v-model="adminURL" type="url" maxlength="512" placeholder="https://remote.example.com/remote/"
@@ -477,9 +477,14 @@
                 </form>
                 <button type="button" @click="downloadDiagnostics" :disabled="!configuredTvId || companionBusy || savingAdmin"
                     class="w-full mt-4 py-3 bg-blue-600 text-white rounded-xl disabled:opacity-40">
-                    {{ companionBusy ? 'Downloading...' : 'Download diagnostics' }}
+                    {{ companionBusy === 'diagnostics' ? 'Downloading...' : 'Download diagnostics' }}
                 </button>
                 <p class="text-xs text-gray-400 mt-2">From {{ (tvs.find(tv => tv.id === configuredTvId) || {}).name || 'the selected TV' }}. First-time trust may require approval.</p>
+                <button type="button" @click="openCompanionAPK" :disabled="!configuredTvId || companionBusy || savingAdmin"
+                    class="w-full mt-4 py-3 bg-blue-600 text-white rounded-xl disabled:opacity-40">
+                    {{ companionBusy === 'apk' ? 'Opening...' : 'Open latest companion APK on TV' }}
+                </button>
+                <p class="text-xs text-gray-400 mt-2">Includes published dev previews. Requires a TV browser or downloader; installation is manual.</p>
                 <p v-if="adminStatus" role="status" class="text-sm text-gray-200 mt-3">{{ adminStatus }}</p>
             </section>
         </main>
