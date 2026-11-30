@@ -352,8 +352,12 @@ func (r *Remote) Launch(link string) error {
 	if err != nil {
 		return err
 	}
-	// A TV may close the TLS session on an invalid app link. Never send
-	// app links on the connection carrying navigation, volume and IME.
+	// The user's TV already successfully handled this exact native URI
+	// on the primary session. Restore that path without replay or fallback.
+	if link == "netflix://" {
+		return r.send(payload)
+	}
+	// Unknown app links can close the TLS session on rejection; isolate them.
 	r.launchMu.Lock()
 	defer r.launchMu.Unlock()
 	select {
@@ -406,7 +410,11 @@ func appLinkMessage(link string) ([]byte, error) {
 		if len(link) > 255 || !androidPackageID.MatchString(link) {
 			return nil, errors.New("invalid Android package ID")
 		}
-		link = "droidtv://launch?id=" + url.QueryEscape(link)
+		if link == "io.github.vm75.droidtv.companion" {
+			link = "droidtv://open"
+		} else {
+			link = "droidtv://launch?id=" + url.QueryEscape(link)
+		}
 	} else if strings.EqualFold(u.Scheme, "market") && !strings.EqualFold(u.Host, "details") {
 		return nil, errors.New("legacy market launch links are unsupported; use a package ID or app deep link instead")
 	}

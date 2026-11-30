@@ -10,11 +10,11 @@ Use JDK 17, Gradle 8.9 and Android SDK 35:
 
 Or download the `droidtv-companion-debug` artifact from the [Companion and remote checks workflow](https://github.com/vm75/droidtv-remote/actions/workflows/companion-build.yml) after a successful build. Extract app-debug.apk and transfer/install it on the TV using your preferred APK installer. Allow installation from that source if prompted. Debug APKs from different CI runs may have different signing keys; uninstall the old debug build before installing a differently signed build. No automatic APK installation is attempted.
 
-Open the companion from the TV's app list (look for the droidtv-remote project logo on its launcher icon or banner) for the branded QR screen. Download the installed app inventory through PWA Admin. No second pairing is required. The remote sends a custom URI over the existing paired Remote v2 connection.
+Open the companion from the TV's app list (look for the original project logo) for the branded QR screen. Download the installed app inventory through PWA Admin. No second pairing is required. The remote sends a custom URI over the existing paired Remote v2 connection.
 
 ## Configure
 
-In the PWA add/edit launcher dialog, enter the exact package and optionally set an install URL. All plain package IDs automatically use the companion, including existing saved package IDs. Explicit native deep links remain direct; legacy market launch links must be replaced with the package ID. Install the companion on every TV using package-ID launchers.
+In the PWA add/edit launcher dialog, enter the exact package and optionally set an install URL. Existing and new plain package IDs automatically use the companion. Explicit native links remain supported; obsolete market launch links are rejected. Install the companion on every TV using package-ID launchers.
 
 Examples (values for the existing package_id field):
 
@@ -44,7 +44,7 @@ The package-targeted destination `https://tv.google.com/destination/live` was ve
 
 ## Limits and verification
 
-The companion activity is externally callable; it performs only user-visible launch and store/page opening operations. The server sends app links on a short-lived paired TLS session separate from the main remote, including for companion requests. A successful HTTP response means the Remote v2 message was sent, not that Android opened the target. Some TV firmware may not support simultaneous sessions; verify on hardware. Errors appear as TV toasts. Installed app inventory is available through an explicit Admin diagnostic callback. Hardware testing is required for custom URI delivery, all app variants, Live TV keys, and volume handling. Physical phone volume keys are only forwarded when the browser emits a supported keyboard event.
+The companion activity is externally callable; it performs only user-visible launch and store/page opening operations. A successful HTTP response means the Remote v2 message was sent, not that Android opened the target. Errors appear as TV toasts. Installed app inventory is available through an explicit Admin diagnostic callback. Hardware testing is required for custom URI delivery, all app variants, Live TV keys, and volume handling. Physical phone volume keys are only forwarded when the browser emits a supported keyboard event.
 
 Test: launch two installed apps sharing a deep link by their distinct package IDs; launch a missing package with default store, HTTPS and none; test an installed non-launchable app, an invalid URI, and unsupported Live key; test the Live target with Downloader installed, and verify that missing or invalid deep links never open another package; verify navigation, pairing, other deep links, and multi-TV switching are unaffected.
 
@@ -57,6 +57,8 @@ Diagnostics are downloaded as JSON (device model/Android version, companion and 
 The APK includes INTERNET permission for the explicit LAN callback and release updates, and ZXing Core to generate QR codes locally. There is no background service. The earlier local scrolling inventory was replaced by the JSON download. Manifest extraction is best-effort on the installed device (especially split APKs); a reported exported activity may still require a permission or specific action/data. No arbitrary intent execution is added; the separate updater only accepts the official signed companion APK.
 
 ## Signed releases and self-update
+
+In **App launchers → Admin**, select the connected TV. **Open companion app** sends `droidtv://open` to open the installed companion's main screen (requires the updated APK). **Install latest** looks up the highest-version published signed APK, including dev previews (stable wins a version tie), and sends its direct HTTPS download URL to the TV. Both actions are independent and neither waits for a companion callback or attempts to detect whether the app is installed. The TV needs a browser or downloader for the APK URL; installation is manual. Admin reports an error if GitHub is unreachable or no APK is published. A successful launch response confirms the request was sent, not that the TV opened it.
 
 Release APKs are attached to GitHub Releases as `droidtv-companion.apk`. The build workflow checks all tests first. A pushed stable tag `vX.Y.Z` must match VERSION. After signing secrets are configured, pushes to **dev** automatically publish a signed preview for each new VERSION. You can re-run the latest dev workflow after configuring the secrets (or, once the workflow exists on the default branch, run it manually on dev with **publish_preview** enabled). This creates a prerelease `companion-vX.Y.Z` without triggering Docker release tags. A published APK is never overwritten; bump VERSION for a new release. With signing secrets configured, every successful dev build also uploads the `droidtv-companion-signed` Actions artifact (ZIP containing the signed APK), even for an unchanged VERSION. Use that artifact for manual testing; the in-app updater requires a higher versionCode.
 

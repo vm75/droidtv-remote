@@ -56,8 +56,8 @@ func mcpTools() []mcpTool {
 		{"forget_tv", "Forget a TV and delete only its generated pairing credentials.", obj(map[string]any{"tv_id": str("TV ID")}, "tv_id")},
 		{"set_tv_apps", "Set and order the launchers enabled for a TV.", obj(map[string]any{"tv_id": str("TV ID"), "app_ids": stringsSchema("Ordered launcher IDs")}, "tv_id", "app_ids")},
 		{"list_apps", "List all shared app launchers.", obj(map[string]any{})},
-		{"add_app", "Create a shared app launcher; uploaded icons are optional base64 raster data.", obj(map[string]any{"name": str("Launcher name"), "package_id": str("Android package ID (uses DroidTV Companion) or explicit app link accepted by the TV"), "icon_class": str("Optional mdi-* icon class"), "icon_base64": str("Optional base64 PNG, JPEG, WebP, or GIF"), "icon_content_type": str("MIME type for icon_base64")}, "name", "package_id")},
-		{"update_app", "Update a shared app launcher.", obj(map[string]any{"app_id": str("Launcher ID"), "name": str("Launcher name"), "package_id": str("Android package ID (uses DroidTV Companion) or explicit app link"), "icon_class": str("Optional mdi-* icon class"), "remove_icon": boolean("Remove the uploaded icon"), "icon_base64": str("Optional replacement icon"), "icon_content_type": str("MIME type for icon_base64")}, "app_id")},
+		{"add_app", "Create a shared app launcher; uploaded icons are optional base64 raster data.", obj(map[string]any{"name": str("Launcher name"), "package_id": str("Android package ID (uses DroidTV Companion) or explicit app link accepted by the TV"), "icon_class": str("Optional mdi-* icon class"), "icon_url": str("Optional HTTP(S) image URL"), "icon_base64": str("Optional base64 PNG, JPEG, WebP, or GIF"), "icon_content_type": str("MIME type for icon_base64")}, "name", "package_id")},
+		{"update_app", "Update a shared app launcher.", obj(map[string]any{"app_id": str("Launcher ID"), "name": str("Launcher name"), "package_id": str("Android package ID (uses DroidTV Companion) or explicit app link"), "icon_class": str("Optional mdi-* icon class"), "icon_url": str("Optional HTTP(S) image URL"), "remove_icon": boolean("Remove the uploaded icon"), "icon_base64": str("Optional replacement icon"), "icon_content_type": str("MIME type for icon_base64")}, "app_id")},
 		{"reorder_apps", "Reorder the shared launcher library.", obj(map[string]any{"app_ids": stringsSchema("Every existing launcher ID, in order")}, "app_ids")},
 		{"delete_app", "Delete a shared launcher from the library and all TVs.", obj(map[string]any{"app_id": str("Launcher ID")}, "app_id")},
 		{"connect_tv", "Start connecting or pairing a TV.", obj(map[string]any{"tv_id": str("TV ID")}, "tv_id")},
@@ -273,10 +273,11 @@ func (s *Server) callTool(r *http.Request, name string, a map[string]any) (any, 
 }
 
 func mcpAppForm(a map[string]any) (appForm, error) {
-	f := appForm{Name: argString(a, "name"), PackageID: argString(a, "package_id"), IconClass: argString(a, "icon_class")}
+	f := appForm{Name: argString(a, "name"), PackageID: argString(a, "package_id"), IconClass: argString(a, "icon_class"), IconURL: argString(a, "icon_url")}
 	_, f.NameSet = a["name"]
 	_, f.PackageIDSet = a["package_id"]
 	_, f.IconSet = a["icon_class"]
+	_, f.IconURLSet = a["icon_url"]
 	encoded := argString(a, "icon_base64")
 	if encoded != "" {
 		b, err := base64.StdEncoding.DecodeString(encoded)

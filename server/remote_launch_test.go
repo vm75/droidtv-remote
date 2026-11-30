@@ -14,6 +14,7 @@ func TestAppLinkMessage(t *testing.T) {
 	for _, tc := range []struct{ input, want string }{
 		{"com.netflix.ninja", "droidtv://launch?id=com.netflix.ninja"},
 		{"netflix://", "netflix://"},
+		{"io.github.vm75.droidtv.companion", "droidtv://open"},
 		{"org.example.app", "droidtv://launch?id=org.example.app"},
 		{"com.google.android.youtube.tv", "droidtv://launch?id=com.google.android.youtube.tv"},
 		{"droidtv://launch?id=org.example.app&install=none", "droidtv://launch?id=org.example.app&install=none"},

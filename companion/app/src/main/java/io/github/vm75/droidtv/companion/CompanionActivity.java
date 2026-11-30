@@ -132,6 +132,10 @@ public final class CompanionActivity extends Activity {
     private void receive(Intent incoming) {
         if (!Intent.ACTION_VIEW.equals(incoming.getAction())) return;
         Uri uri = incoming.getData();
+        if ("droidtv://open".equals(incoming.getDataString())) {
+            if (!requestRunning && (trustDialog == null || !trustDialog.isShowing())) showSaved();
+            return;
+        }
         if (uri != null && "droidtv".equals(uri.getScheme()) && "update".equals(uri.getHost()) && uri.getQuery() == null) {
             showUpdateOptions();
             return;
