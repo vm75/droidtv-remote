@@ -80,11 +80,12 @@ jobs:
           fi
           version=$(tr -d '\r\n' < VERSION)
           if [ "$GITHUB_REF_TYPE" = tag ]; then tag="$GITHUB_REF_NAME"; else tag="companion-v$version"; fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
           if gh release view "$tag" --json assets --jq '.assets[].name' 2>/dev/null | grep -Fxq droidtv-companion.apk; then
-            echo "::notice::APK already published for $tag; bump VERSION for a new APK."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::APK already published for $tag; building a signed CI artifact only."
+            echo "release=false" >> "$GITHUB_OUTPUT"
           else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "release=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-java@v4
         if: steps.publish.outputs.ready == 'true'
@@ -123,8 +124,15 @@ jobs:
             --ks-key-alias droidtv-companion --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
             --out droidtv-companion.apk companion/app/build/outputs/apk/release/app-release-unsigned.apk
           "$sdk/build-tools/35.0.0/apksigner" verify --verbose droidtv-companion.apk
-      - name: Attach APK to GitHub release
+      - name: Upload signed APK artifact
         if: steps.publish.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: droidtv-companion-signed
+          path: droidtv-companion.apk
+          if-no-files-found: error
+      - name: Attach APK to GitHub release
+        if: steps.publish.outputs.ready == 'true' && steps.publish.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -139,7 +147,9 @@ jobs:
             tag="companion-v$version"
             flags=(--target "$GITHUB_SHA" --prerelease --latest=false --title "Companion preview $version" --notes "Signed dev companion APK; intended for testing.")
           fi
-          if gh release view "$tag" >/dev/null 2>&1; then
+          if gh release view "$tag" --json assets --jq '.assets[].name' 2>/dev/null | grep -Fxq droidtv-companion.apk; then
+            echo "::notice::Another build already published $tag; retaining the signed CI artifact."
+          elif gh release view "$tag" >/dev/null 2>&1; then
             # Never silently replace a published signed APK.
             gh release upload "$tag" droidtv-companion.apk
           else
